@@ -27,3 +27,13 @@ ENVIRONMENT = "production"
 name = "reddit-feed-even-dev"
 [env.dev.vars]
 ENVIRONMENT = "development"
+
+# Anonymous feed cache (optional). Without a KV namespace the worker still caches per isolate.
+# To share copies across isolates and keep serving the last good feed when Reddit blocks us:
+#   npx wrangler kv namespace create FEED_CACHE   (then paste the id below and uncomment)
+# [[kv_namespaces]]
+# binding = "FEED_CACHE"
+# id = "<your-kv-namespace-id>"
+#
+# Seconds a shared feed copy is served without calling Reddit (default 180, min 30, max 900):
+# FEED_CACHE_TTL_SECONDS = "180"
