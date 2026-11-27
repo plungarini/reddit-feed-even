@@ -28,8 +28,18 @@ Reddit Feed brings the front page of the internet to your G2 glasses. It fetches
 2. **Feed** → Scroll down/up to highlight one of four posts. Double-scroll at the bottom to load the next page.
 3. **Detail** → Single-tap a highlighted post to open its full text and link preview. Scroll to read long content.
 4. **Comments** → Single-tap again in detail to load top comments. Double-scroll paginates through comment pages.
-5. **Menu** → Double-tap in the feed to open the endpoint menu, scroll to highlight, and tap to switch feeds.
-6. **Back** → Double-tap anywhere to go back to the previous screen.
+5. **Menu** → Tap, then long press opens the native menu: Refresh, the feeds (Best, Hot, New, Rising, Top, Controversial, Popular, All) and Close. Detail and Comments menus offer Comments / Back to post / Back to feed and Close.
+6. **Back / Exit** → Double-tap goes back from Detail and Comments; double-tap on the feed exits the app.
+
+### Your own Reddit login
+
+Without a login the app uses a connection shared by every user, which Reddit can rate limit ("too many requests"). Settings > *Your Reddit login* has a step-by-step guide (Chrome/Edge, Firefox, Safari) for copying your `token_v2` and `reddit_session` cookies; the phone Home screen and the glasses suggest it whenever the shared connection is limited. A personal login is more reliable and unlocks your own personalised Best feed.
+
+### Worker cache and health check
+
+The Cloudflare worker shares one Reddit fetch between all users who have no personal login: public listings (hot, new, r/popular, comments...) are cached for 3 minutes, and only real JSON `200` answers are stored (blocks, `403`/`429` and HTML are never cached). When Reddit later refuses, the last good copy is served for up to 6 hours (`x-cache: STALE`). Requests that carry personal cookies always bypass the cache. Bind a KV namespace named `FEED_CACHE` (see `wrangler.toml`) to share copies across isolates.
+
+`GET /api/health/upstream` probes Reddit once a minute and reports `ok`, `blocked`, `rate_limited` or `error`, the worker's Cloudflare location, and the cache settings (HTTP 503 when Reddit is not answering).
 
 ## Tech Stack
 
@@ -39,7 +49,7 @@ Reddit Feed brings the front page of the internet to your G2 glasses. It fetches
 | Build tool      | Vite `^8.0.3`                                          |
 | Companion UI    | React `^19.2.4`, Tailwind CSS `^4.2.2`, `even-toolkit` |
 | Backend proxy   | Hono + Cloudflare Workers (`wrangler`)                 |
-| Packaging       | `evenhub-cli` `^0.1.11`                                |
+| Packaging       | `evenhub-cli` `0.2.0`                                |
 
 ## Getting Started
 

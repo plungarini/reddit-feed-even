@@ -5,6 +5,7 @@ import {
 	TextContainerUpgrade,
 } from '@evenrealities/even_hub_sdk';
 import { oneLine } from 'common-tags';
+import { commentsMenu } from '../../menus';
 import { RedditComment } from '../../../core/types';
 import { BORDER_RADIUS, MAX_CREATE_LENGTH, MAX_UPGRADE_LENGTH } from '../../../shared/constants';
 import { fmtScore, fmtTimeAgo, getStringChunks, normalizeWebText } from '../../../shared/utils';
@@ -231,6 +232,8 @@ export class CommentView {
 			containerID: 1,
 			containerName: 'cmt-hdr',
 			isEventCapture: 0,
+			zOrderIndex: 0,
+			textColor: 2,
 			content: header,
 		});
 		const bodyContainer = new TextContainerProperty({
@@ -245,11 +248,16 @@ export class CommentView {
 			containerID: 2,
 			containerName: 'cmt-body',
 			isEventCapture: 1,
+			zOrderIndex: 1,
 			content: body.slice(0, 999),
 		});
 		try {
 			const ok = await this.bridge.rebuildPageContainer(
-				new RebuildPageContainer({ containerTotalNum: 2, textObject: [headerContainer, bodyContainer] }),
+				new RebuildPageContainer({
+					containerTotalNum: 2,
+					textObject: [headerContainer, bodyContainer],
+					menuObject: commentsMenu(),
+				}),
 			);
 			if (!ok) throw new Error('rebuildPageContainer returned false (comments)');
 		} catch (err) {

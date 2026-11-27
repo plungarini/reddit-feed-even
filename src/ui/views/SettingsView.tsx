@@ -1,19 +1,34 @@
-import { Button, Card, Input, SectionHeader, Select, SettingsGroup, Toast, Toggle } from 'even-toolkit/web';
-import React, { useEffect, useState } from 'react';
+import { Badge, Button, Card, Input, SectionHeader, Select, SettingsGroup, Toast, Toggle } from 'even-toolkit/web';
+import React, { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { clearExpiredEntries, clearPreviewCache, PREVIEW_CACHE_CONFIG, setPreviewCacheTtl } from '../../api/preview-cache';
+import { checkSession, checkTokenV2, hasCustomAuth, normalizeCookieValue } from '../../core/auth-helpers';
 import { ENDPOINTS } from '../../core/config';
 import { clearConfig, loadApiConfig, loadAuth, loadCacheConfig, loadFeedConfig, saveSettings } from '../../core/config-manager';
 import { clamp } from '../../shared/utils';
+import { LoginBenefits } from '../components/LoginBenefits';
+import { RedditLoginGuide } from '../components/RedditLoginGuide';
 
 const ENV_PROXY_URL = (globalThis as any)?.__REDDIT_CLIENT_ENV__?.REDDIT_PROXY_URL;
 
 /** Mobile-friendly stacked field: label + optional hint above the input. */
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Field({
+	label,
+	hint,
+	error,
+	children,
+}: {
+	label: string;
+	hint?: string;
+	error?: string | null;
+	children: React.ReactNode;
+}) {
 	return (
 		<div className="bg-surface py-4 flex flex-row flex-wrap justify-between gap-2">
 			<div className="flex flex-col gap-2">
 				<span className="text-normal-title text-text">{label}</span>
 				{hint && <span className="text-detail text-text-dim">{hint}</span>}
+				{error && <span className="text-detail text-negative">{error}</span>}
 			</div>
 			{children}
 		</div>
@@ -44,6 +59,17 @@ export function SettingsView() {
 	const [showMediaOnly, setShowMediaOnly] = useState(false);
 	const [toast, setToast] = useState('');
 	const [userAgent, setUserAgent] = useState('reddit-feed-even/1.0');
+	const [savedCustom, setSavedCustom] = useState(false);
+	const [guideOpen, setGuideOpen] = useState(false);
+	const loginRef = useRef<HTMLDivElement>(null);
+	const location = useLocation();
+
+	// Coming from the Home prompt: open the guide and bring the login section into view.
+	useEffect(() => {
+		if ((location.state as { focus?: string } | null)?.focus !== 'login') return;
+		setGuideOpen(true);
+		loginRef.current?.scrollIntoView({ block: 'start' });
+	}, [location.state]);
 
 	useEffect(() => {
 		void (async () => {
@@ -56,6 +82,7 @@ export function SettingsView() {
 					loadCacheConfig(),
 				]);
 
+				setSavedCustom(hasCustomAuth(auth));
 				if (auth.tokenV2) setToken(auth.tokenV2);
 				if (auth.session) setSession(auth.session);
 				if (auth.userAgent) setUserAgent(auth.userAgent);
@@ -77,14 +104,26 @@ export function SettingsView() {
 		})();
 	}, []);
 
+	const tokenClean = normalizeCookieValue(token, 'token_v2');
+	const sessionClean = normalizeCookieValue(session, 'reddit_session');
+	const tokenCheck = checkTokenV2(tokenClean);
+	const sessionCheck = checkSession(sessionClean);
+	const loginTouched = Boolean(token.trim() || session.trim());
+
 	async function handleSaveSettings() {
 		const trimmedProxy = proxyUrl.trim();
 		const finalProxyUrl = trimmedProxy || ENV_PROXY_URL || 'https://reddit-feed-even.plungarini.workers.dev';
 
+		// Both cookies are saved together or not at all: half a login would just fail with 403.
+		if (loginTouched && (!tokenCheck.ok || !sessionCheck.ok)) {
+			setToast('Fix the Reddit login fields first, or clear both to use the shared connection.');
+			return;
+		}
+
 		const auth = {
 			type: 'cookie' as const,
-			tokenV2: token.trim(),
-			session: session.trim(),
+			tokenV2: tokenClean,
+			session: sessionClean,
 			userAgent: userAgent.trim() || 'reddit-feed-even/1.0',
 		};
 
@@ -113,14 +152,47 @@ export function SettingsView() {
 
 	return (
 		<div className="flex flex-col gap-6 p-4 pb-10">
-			<div>
-				<SectionHeader title="Authentication" />
+			<div ref={loginRef} data-testid="login-section">
+				<SectionHeader title="Your Reddit login" />
+				<Card padding="default" className="flex flex-col gap-4">
+					<div className="flex items-center justify-between gap-3">
+						<p className="text-normal-title text-text">
+							{savedCustom ? 'Using your own login' : 'Using the shared connection'}
+						</p>
+						<Badge variant={savedCustom ? 'positive' : 'neutral'}>{savedCustom ? 'Personal' : 'Shared'}</Badge>
+					</div>
+					{!savedCustom && (
+						<>
+							<p className="text-normal-body text-text-dim">
+								Without your own login the app uses a connection shared with everyone, which Reddit can slow down
+								("too many requests"). Adding your own login fixes that:
+							</p>
+							<LoginBenefits />
+						</>
+					)}
+					<Button
+						variant={guideOpen ? 'default' : 'highlight'}
+						className={guideOpen ? 'border border-border-light' : ''}
+						onClick={() => setGuideOpen((open) => !open)}
+					>
+						{guideOpen ? 'Hide the guide' : 'Show me how, step by step'}
+					</Button>
+					{guideOpen && <RedditLoginGuide />}
+				</Card>
 				<Card>
-					<SettingsGroup label="Reddit credentials">
-						<Field label="token_v2" hint="JWT found in Reddit cookies — required for authenticated feeds.">
+					<SettingsGroup label="Paste your two values">
+						<Field
+							label="token_v2"
+							hint="The long cookie starting with eyJ."
+							error={loginTouched && !tokenCheck.ok ? tokenCheck.message : null}
+						>
 							<Input type="password" placeholder="eyJhb…" value={token} onChange={(e) => setToken(e.target.value)} />
 						</Field>
-						<Field label="reddit_session" hint="Session cookie from reddit.com — required alongside token_v2.">
+						<Field
+							label="reddit_session"
+							hint="The reddit_session cookie, used together with token_v2."
+							error={loginTouched && !sessionCheck.ok ? sessionCheck.message : null}
+						>
 							<Input
 								type="password"
 								placeholder="Paste session…"
