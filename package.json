@@ -1,7 +1,7 @@
 {
 	"author": "Pietro Lungarini",
 	"dependencies": {
-		"@evenrealities/even_hub_sdk": "^0.0.11",
+		"@evenrealities/even_hub_sdk": "0.0.16",
 		"class-variance-authority": "^0.7.1",
 		"clsx": "^2.1.1",
 		"common-tags": "^1.8.2",
@@ -15,8 +15,8 @@
 	"description": "A full-featured Reddit Feed for Even Realities smart glasses. Browse feeds, read comments, with customizable authenticated or public endpoints.",
 	"devDependencies": {
 		"@cloudflare/workers-types": "^4.20260329.1",
-		"@evenrealities/evenhub-cli": "^0.1.11",
-		"@evenrealities/evenhub-simulator": "^0.6.2",
+		"@evenrealities/evenhub-cli": "0.2.0",
+		"@evenrealities/evenhub-simulator": "0.9.5",
 		"@tailwindcss/vite": "^4.2.2",
 		"@types/common-tags": "^1.8.4",
 		"@types/node": "^25.5.0",
@@ -49,7 +49,7 @@
 		"build": "tsc && vite build",
 		"dev": "concurrently -n QR,VITE,SERVER -c cyan,green,yellow \"npm run qr\" \"vite --host 0.0.0.0 --port 5173\" \"npm run server\"",
 		"emulator": "npx evenhub-simulator http://localhost:5173/",
-		"pack": "npm run build && evenhub pack app.json dist -o reddit-feed.ehpk",
+		"pack": "npm run build && evenhub pack app.json dist -o reddit-feed.ehpk --sdk-ver 0.0.16",
 		"qr": "node ../../scripts/qr.mjs",
 		"server": "wrangler dev --port 3001 --ip 0.0.0.0",
 		"typecheck": "tsc --noEmit"
