@@ -26,8 +26,8 @@ export function StatusView() {
 						},
 						{
 							label: 'Auth',
-							value: state.hasAuth ? '✓' : '✗',
-							detail: state.hasAuth ? 'Authenticated' : 'Missing',
+							value: state.customAuth ? '✓' : '—',
+							detail: state.customAuth ? 'Your login' : 'Shared connection',
 						},
 					]}
 				/>
