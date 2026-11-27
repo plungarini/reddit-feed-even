@@ -35,5 +35,5 @@ ENVIRONMENT = "development"
 binding = "FEED_CACHE"
 id = "a047cb3c4a7b4c7f969d8424c0ea44a3"
 #
-# Seconds a shared feed copy is served without calling Reddit (default 180, min 30, max 900):
-# FEED_CACHE_TTL_SECONDS = "180"
+# Optional: seconds a shared feed copy is served without calling Reddit (default 180, min 30, max 900).
+# Add it under [vars] above: FEED_CACHE_TTL_SECONDS = "180"
