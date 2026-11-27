@@ -6,6 +6,7 @@ import { getApiBaseUrl } from '../../core/config-manager';
 import { fmtScore, fmtTimeAgo, normalizeWebText, splitTextWithLinks } from '../../shared/utils';
 import type { ActivePostPreview } from '../../shared/webview-state';
 import { useAppState } from '../useAppState';
+import { LoginPrompt } from '../components/LoginPrompt';
 import { deriveHomeViewMode } from './home-view-state';
 
 type SvgIcon = React.FC<React.SVGProps<SVGSVGElement>>;
@@ -315,11 +316,17 @@ export function HomeView() {
 		};
 	}, []);
 
-	if (mode === 'loading') return <LoadingState />;
-	if (mode === 'error') return <ErrorState message={state.error} />;
-	if (mode === 'preview' && state.activePost) {
-		return <PostPreview post={state.activePost} apiBaseUrl={apiBaseUrl} />;
-	}
+	let content: React.ReactNode;
+	if (mode === 'loading') content = <LoadingState />;
+	else if (mode === 'error') content = <ErrorState message={state.error} />;
+	else if (mode === 'preview' && state.activePost) {
+		content = <PostPreview post={state.activePost} apiBaseUrl={apiBaseUrl} />;
+	} else content = <EmptyFeedState />;
 
-	return <EmptyFeedState />;
+	return (
+		<>
+			<LoginPrompt customAuth={state.customAuth} rateLimited={state.rateLimited} />
+			{content}
+		</>
+	);
 }
