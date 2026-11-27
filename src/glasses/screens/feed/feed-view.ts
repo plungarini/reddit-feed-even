@@ -1,4 +1,5 @@
 import { EvenAppBridge, RebuildPageContainer, TextContainerProperty } from '@evenrealities/even_hub_sdk';
+import { feedMenu } from '../../menus';
 import { CachedPost } from '../../../core/types';
 import { BORDER_RADIUS } from '../../../shared/constants';
 import { fmtScore, normalizeWebText } from '../../../shared/utils';
@@ -153,6 +154,7 @@ export class FeedView {
 		const rebuildParam = new RebuildPageContainer({
 			containerTotalNum: containers.length,
 			textObject: containers,
+			menuObject: feedMenu(),
 		});
 
 		try {
@@ -190,6 +192,7 @@ export class FeedView {
 				content: '',
 				containerID: POSTS_PER_PAGE + 2,
 				containerName: 'event_shield',
+				zOrderIndex: 0,
 			}),
 		];
 
@@ -211,6 +214,7 @@ export class FeedView {
 					containerID: i + 1,
 					containerName: `post${i}`,
 					isEventCapture: 0,
+					zOrderIndex: i + 1,
 					content: post ? formatPost(post) : '',
 				}),
 			);
@@ -239,6 +243,8 @@ export class FeedView {
 				containerID: POSTS_PER_PAGE + 1,
 				containerName: 'footer',
 				isEventCapture: 0,
+				zOrderIndex: POSTS_PER_PAGE + 1,
+				textColor: 2,
 				content: footerContent,
 			}),
 		);
@@ -271,6 +277,7 @@ export class FeedView {
 		const rebuildParam = new RebuildPageContainer({
 			containerTotalNum: containers.length,
 			textObject: containers,
+			menuObject: feedMenu(),
 		});
 
 		this.bridge

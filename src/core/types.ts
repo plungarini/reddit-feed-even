@@ -102,7 +102,7 @@ export interface ApiConfig {
 // UI Types
 // ============================================================================
 
-export type ViewMode = 'feed' | 'detail' | 'comments' | 'menu' | 'close-confirm';
+export type ViewMode = 'feed' | 'detail' | 'comments';
 
 export interface RateLimitState {
 	used: number;

@@ -9,14 +9,13 @@ import {
 import { AuthManager } from './api/auth-manager';
 import { RateLimiter } from './api/rate-limiter';
 import { RedditClient } from './api/reddit-client';
-import { ENDPOINTS } from './core/config';
 import { loadConfig } from './core/config-manager';
 import type { AppConfig, FeedEndpoint } from './core/types';
 import { UIManager } from './core/ui-manager';
 import { CommentView } from './glasses/screens/comments/comment-view';
 import { DetailView } from './glasses/screens/detail/detail-view';
 import { FeedView } from './glasses/screens/feed/feed-view';
-import { MenuView } from './glasses/screens/menu/menu-view';
+import { endpointForMenuItem, MENU_ID, statusMenu } from './glasses/menus';
 import { PostStore } from './glasses/store/post-store';
 import { getStringChunks } from './shared/utils';
 import { createActivePostPreview, type WebviewAppState } from './shared/webview-state';
@@ -32,18 +31,10 @@ let renderQueued = false;
 // Transient active endpoint — NOT persisted; resets to config default on reload
 let activeEndpoint: FeedEndpoint = 'hot';
 
-// Mapped Feed Items
-const FEED_ITEMS: { id: FeedEndpoint; label: string; desc: string }[] = Object.entries(ENDPOINTS).map(
-	([key, value]) => {
-		return { id: key as FeedEndpoint, label: value.name, desc: value.description };
-	},
-);
-
 // ─── Loading animation state ─────────────────────────────────────────────────
 let animDots = 3;
 let loadAnimInterval: ReturnType<typeof setInterval> | null = null;
 let animTickFn: (() => void) | null = null; // set in main() once views are ready
-let menuSelecting = false; // guard against spurious menu rebuilds after selection
 
 // ─── Abort controllers (detail preview/comments loading) ─────────────────────
 let detailAbortController: AbortController | null = null;
@@ -115,9 +106,11 @@ function statusParams(content: string, isError = false) {
 				containerID: 1,
 				containerName: 'main',
 				isEventCapture: 0,
+				zOrderIndex: 0,
 				content: box,
 			}),
 		],
+		menuObject: statusMenu(isError),
 	};
 }
 
@@ -152,7 +145,6 @@ interface Views {
 	feed: FeedView;
 	detail: DetailView;
 	comment: CommentView;
-	menu: MenuView;
 }
 
 async function main() {
@@ -193,7 +185,6 @@ async function main() {
 		feed: new FeedView(bridge),
 		detail: new DetailView(bridge, config.api.baseUrl),
 		comment: new CommentView(bridge),
-		menu: new MenuView(bridge),
 	};
 
 	// Wire the animation tick to the render schedule now that all views exist
@@ -219,11 +210,21 @@ async function main() {
 	// ─── Event handler ────────────────────────────────────────────────────────
 
 	bridge.onEvenHubEvent((event) => {
+		// Menu selections carry no textEvent/sysEvent type: handle them before any gesture
+		// logic (an unknown event would otherwise be taken for a tap), and even while loading.
+		const menuItemID = event.menuItemClickEvent?.itemID;
+		if (menuItemID !== undefined) {
+			handleMenuSelection(menuItemID, bridge, postStore, uiManager, views);
+			return;
+		}
+
 		const state = postStore.getState();
 
 		// Resolve event type first so we can check before the guard
 		const type = event.textEvent?.eventType ?? event.sysEvent?.eventType ?? event.listEvent?.eventType;
-		const listEvent = event.listEvent;
+
+		// The menu overlay raises foreground enter/exit on every open/close: nothing to do.
+		if (type === OsEventTypeList.FOREGROUND_ENTER_EVENT || type === OsEventTypeList.FOREGROUND_EXIT_EVENT) return;
 
 		// Hardware gesture cooldowns
 		const now = Date.now();
@@ -257,13 +258,11 @@ async function main() {
 		}
 
 		if (view === 'feed') {
-			handleFeedEvent(type, postStore, uiManager, views.feed);
+			handleFeedEvent(type, postStore, uiManager, views.feed, bridge);
 		} else if (view === 'detail') {
 			handleDetailEvent(type, postStore, uiManager, views.comment);
 		} else if (view === 'comments') {
 			handleCommentsEvent(type, postStore, uiManager, views.comment);
-		} else if (view === 'menu') {
-			handleMenuEvent(type, listEvent, postStore, uiManager, bridge);
 		}
 	});
 
@@ -309,6 +308,7 @@ function handleFeedEvent(
 	postStore: PostStore,
 	uiManager: UIManager,
 	feedView: FeedView,
+	bridge: Bridge,
 ): void {
 	const state = postStore.getState();
 	const pagePosts = postStore.getCurrentPagePosts();
@@ -345,49 +345,81 @@ function handleFeedEvent(
 			});
 		}
 	} else if (type === OsEventTypeList.DOUBLE_CLICK_EVENT) {
-		const currentEntry = uiManager.getCurrentEntry();
-		uiManager.pushView({
-			view: 'menu',
-			pageIndex: currentEntry.pageIndex,
-			highlightIndex: currentEntry.highlightIndex,
-			menuSelectedIndex: 0,
-		});
+		// Root page: double-tap is the system exit (required by Even Hub).
+		closeApp(bridge);
 	}
 }
 
-function handleMenuEvent(
-	type: OsEventTypeList | undefined,
-	listEvent: { currentSelectItemIndex?: number; currentSelectItemName?: string } | undefined,
+function closeApp(bridge: Bridge): void {
+	detailAbortController?.abort();
+	commentsAbortController?.abort();
+	bridge.shutDownPageContainer(1).catch(console.error);
+}
+
+/** Reload the feed for an endpoint (also used by Refresh and Retry). Resets to the feed root. */
+function loadEndpoint(endpoint: FeedEndpoint, postStore: PostStore, uiManager: UIManager, views: Views): void {
+	activeEndpoint = endpoint;
+	detailAbortController?.abort();
+	detailAbortController = null;
+	commentsAbortController?.abort();
+	commentsAbortController = null;
+	views.comment.reset();
+	startLoadAnim();
+	postStore.prepareForNewLoad();
+	postStore.loadFeedByEndpoint(endpoint).catch(console.error);
+	uiManager.reset();
+	uiManager.updateCurrentContext({ pageIndex: 0, highlightIndex: 0 });
+}
+
+function backToFeed(uiManager: UIManager): void {
+	detailAbortController?.abort();
+	detailAbortController = null;
+	commentsAbortController?.abort();
+	commentsAbortController = null;
+	while (uiManager.canGoBack()) uiManager.goBack();
+}
+
+function handleMenuSelection(
+	itemID: number,
+	bridge: Bridge,
 	postStore: PostStore,
 	uiManager: UIManager,
-	bridge: Bridge,
+	views: Views,
 ): void {
-	const entry = uiManager.getCurrentEntry();
-	if (type === OsEventTypeList.SCROLL_BOTTOM_EVENT || type === OsEventTypeList.SCROLL_TOP_EVENT) {
-		// Firmware handles list highlighting.
-		console.log(`[Main] Menu scrolled: ${type === OsEventTypeList.SCROLL_BOTTOM_EVENT ? 'bottom' : 'top'}`);
-	} else if (type === OsEventTypeList.CLICK_EVENT || type === undefined) {
-		// Preference: use the index informed by the glasses during the click
-		const selectedIdx = listEvent?.currentSelectItemIndex ?? entry.menuSelectedIndex ?? 0;
-		const selected = FEED_ITEMS[selectedIdx];
-		if (selected) {
-			if (selected.id === activeEndpoint) {
-				console.log(`[Main] Menu selected current endpoint=${activeEndpoint}; closing menu`);
-				uiManager.goBack();
-				return;
-			}
+	if (itemID === MENU_ID.close) {
+		closeApp(bridge);
+		return;
+	}
 
-			activeEndpoint = selected.id;
-			console.log(`[Main] Menu selecting: index=${selectedIdx} endpoint=${activeEndpoint}`);
-			menuSelecting = true;
-			postStore.prepareForNewLoad();
-			postStore.loadFeedByEndpoint(activeEndpoint).catch(console.error);
-			uiManager.reset();
-			uiManager.updateCurrentContext({ pageIndex: 0, highlightIndex: 0 });
-		}
-	} else if (type === OsEventTypeList.DOUBLE_CLICK_EVENT) {
-		console.log('[Main] Menu double-click: showing exit confirmation');
-		bridge.shutDownPageContainer(1).catch(console.error);
+	const view = uiManager.getCurrentView();
+	const endpoint = endpointForMenuItem(itemID);
+
+	if (endpoint) {
+		// Choosing the feed that is already showing is a no-op.
+		if (endpoint !== activeEndpoint || view !== 'feed') loadEndpoint(endpoint, postStore, uiManager, views);
+		return;
+	}
+
+	switch (itemID) {
+		case MENU_ID.refresh:
+		case MENU_ID.retry:
+			loadEndpoint(activeEndpoint, postStore, uiManager, views);
+			break;
+		case MENU_ID.openComments:
+			if (view === 'detail') handleDetailEvent(OsEventTypeList.CLICK_EVENT, postStore, uiManager, views.comment);
+			break;
+		case MENU_ID.backToPost:
+			if (view === 'comments') {
+				commentsAbortController?.abort();
+				commentsAbortController = null;
+				views.comment.reset();
+				uiManager.goBack();
+			}
+			break;
+		case MENU_ID.backToFeed:
+			views.comment.reset();
+			backToFeed(uiManager);
+			break;
 	}
 }
 
@@ -486,7 +518,6 @@ async function render(bridge: Bridge, postStore: PostStore, uiManager: UIManager
 	const entry = uiManager.getCurrentEntry();
 	const view = entry.view;
 	const state = postStore.getState();
-	if (view !== 'menu') menuSelecting = false;
 
 	debugState({
 		view,
@@ -548,10 +579,6 @@ async function render(bridge: Bridge, postStore: PostStore, uiManager: UIManager
 				await views.comment.render(state.comments, state.hasMoreComments, state.commentsLoading, animDots);
 				break;
 
-			case 'menu':
-				if (menuSelecting) return;
-				await views.menu.render(activeEndpoint);
-				break;
 		}
 	} catch (e) {
 		console.error('[Render] Error:', e);
