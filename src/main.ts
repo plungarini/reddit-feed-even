@@ -9,7 +9,8 @@ import {
 import { AuthManager } from './api/auth-manager';
 import { RateLimiter } from './api/rate-limiter';
 import { RedditClient } from './api/reddit-client';
-import { loadConfig } from './core/config-manager';
+import { rateLimitMessage, hasCustomAuth } from './core/auth-helpers';
+import { loadAuth, loadConfig } from './core/config-manager';
 import type { AppConfig, FeedEndpoint } from './core/types';
 import { UIManager } from './core/ui-manager';
 import { CommentView } from './glasses/screens/comments/comment-view';
@@ -30,6 +31,9 @@ let renderQueued = false;
 
 // Transient active endpoint — NOT persisted; resets to config default on reload
 let activeEndpoint: FeedEndpoint = 'hot';
+
+// True when the user saved their own Reddit login; otherwise the shared connection is in use.
+let usesCustomAuth = false;
 
 // ─── Loading animation state ─────────────────────────────────────────────────
 let animDots = 3;
@@ -63,6 +67,7 @@ main().catch((err) => {
 /** Approximate px per text line and padding for status containers */
 const STATUS_LINE_H = 32;
 const STATUS_PAD = 6;
+const STATUS_MAX_H = 280;
 const STATUS_DASHES = 28; // box char-width (fits in 576px; no px math needed)
 
 /**
@@ -78,7 +83,11 @@ function buildStatusBox(title: string, content: string): string {
 	const titleSection = `─     ${title}     `;
 	const dashCount = Math.max(0, STATUS_DASHES - title.length);
 	const top = `╭${titleSection}${'─'.repeat(dashCount)}╮`;
-	const bodyLines = getStringChunks(content, 55).map((l) => `│    ${l}`);
+	// Wrap each paragraph on its own so explicit line breaks keep their box prefix.
+	const bodyLines = content
+		.split('\n')
+		.flatMap((line) => (line.trim() ? getStringChunks(line, 55) : ['']))
+		.map((l) => `│    ${l}`);
 	const bottom = `╰${'─'.repeat(STATUS_DASHES / 2)}`;
 	return [top, '│', ...bodyLines, '│', bottom].join('\n');
 }
@@ -90,7 +99,7 @@ function statusParams(content: string, isError = false) {
 	const box = buildStatusBox(title, content);
 
 	const lineCount = box.split('\n').length;
-	const h = Math.min(250, lineCount * STATUS_LINE_H + STATUS_PAD * 2);
+	const h = Math.min(STATUS_MAX_H, lineCount * STATUS_LINE_H + STATUS_PAD * 2);
 	const y = Math.max(0, Math.floor((288 - h) / 2));
 
 	return {
@@ -166,7 +175,9 @@ async function main() {
 	const config = await loadConfig();
 
 	const hasAuth = !!(config.auth.tokenV2 && config.auth.session);
-	debugState({ hasAuth, activePost: null });
+	const customAuth = hasCustomAuth(await loadAuth());
+	usesCustomAuth = customAuth;
+	debugState({ hasAuth, customAuth, activePost: null });
 
 	// Cache duration: read from config, min 60s
 	const cacheDurationMs = Math.max(60_000, config.cache.durationMs);
@@ -525,6 +536,7 @@ async function render(bridge: Bridge, postStore: PostStore, uiManager: UIManager
 		highlight: state.highlightedIndex,
 		posts: state.posts.length,
 		error: state.error ?? null,
+		rateLimited: state.retryInSeconds !== null && state.retryInSeconds !== undefined,
 		activePost:
 			view === 'detail' || view === 'comments'
 				? (() => {
@@ -538,7 +550,7 @@ async function render(bridge: Bridge, postStore: PostStore, uiManager: UIManager
 		switch (view) {
 			case 'feed':
 				if (state.retryInSeconds !== null && state.retryInSeconds !== undefined) {
-					await showStatus(bridge, `Rate Limited. Retrying in ${state.retryInSeconds}s...`, false);
+					await showStatus(bridge, rateLimitMessage(state.retryInSeconds, usesCustomAuth), false);
 					return;
 				}
 				if (state.error && state.posts.length === 0) {
@@ -573,7 +585,7 @@ async function render(bridge: Bridge, postStore: PostStore, uiManager: UIManager
 
 			case 'comments':
 				if (state.retryInSeconds !== null && state.retryInSeconds !== undefined) {
-					await showStatus(bridge, `Rate Limited. Retrying in ${state.retryInSeconds}s...`, false);
+					await showStatus(bridge, rateLimitMessage(state.retryInSeconds, usesCustomAuth), false);
 					return;
 				}
 				await views.comment.render(state.comments, state.hasMoreComments, state.commentsLoading, animDots);
