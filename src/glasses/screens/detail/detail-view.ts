@@ -23,6 +23,7 @@ import {
 	TextContainerUpgrade,
 } from '@evenrealities/even_hub_sdk';
 import { loadLinkPreview, resolvePreviewApiBase, type LinkPreviewData } from '../../../api/link-preview';
+import { detailMenu } from '../../menus';
 import { CachedPost } from '../../../core/types';
 import { BORDER_RADIUS, MAX_CREATE_LENGTH, MAX_UPGRADE_LENGTH } from '../../../shared/constants';
 import { capitalizeText, fmtScore, fmtTimeAgo, getStringChunks, normalizeWebText } from '../../../shared/utils';
@@ -80,6 +81,8 @@ export class DetailView {
 			paddingLength: 5,
 			containerName: 'header',
 			isEventCapture: 0,
+			zOrderIndex: 0,
+			textColor: 2,
 			content: ` r/${post.subreddit}  [ ${score} ↑  ${comments} c ]`,
 		});
 
@@ -111,6 +114,7 @@ export class DetailView {
 			containerID: 2,
 			containerName: 'detail',
 			isEventCapture: 1,
+			zOrderIndex: 1,
 			content,
 		});
 
@@ -119,6 +123,7 @@ export class DetailView {
 				new RebuildPageContainer({
 					containerTotalNum: 2,
 					textObject: [header, detail],
+					menuObject: detailMenu(),
 				}),
 			);
 			console.log('[DetailView] rebuildPageContainer:', ok);
