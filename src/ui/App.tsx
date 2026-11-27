@@ -34,7 +34,8 @@ interface TabDef {
 const TABS: TabDef[] = [
 	{ id: '/', label: 'Home', Icon: IcHome, IconActive: IcHomeActive },
 	{ id: '/status', label: 'Status', Icon: IcMenuHealt, IconActive: IcMenuHealt },
-	{ id: '/logs', label: 'Logs', Icon: IcChecklist, IconActive: IcChecklist },
+	// Debug logs are for development builds only.
+	...(import.meta.env.DEV ? [{ id: '/logs', label: 'Logs', Icon: IcChecklist, IconActive: IcChecklist }] : []),
 	{ id: '/settings', label: 'Settings', Icon: IcGear, IconActive: IcGearActive },
 ];
 
@@ -85,7 +86,7 @@ export default function App() {
 				<Route index element={<HomeView />} />
 				<Route path="status" element={<StatusView />} />
 				<Route path="settings" element={<SettingsView />} />
-				<Route path="logs" element={<LogsView />} />
+				{import.meta.env.DEV && <Route path="logs" element={<LogsView />} />}
 			</Route>
 		</Routes>
 	);
