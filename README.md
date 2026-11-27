@@ -31,6 +31,10 @@ Reddit Feed brings the front page of the internet to your G2 glasses. It fetches
 5. **Menu** → Tap, then long press opens the native menu: Refresh, the feeds (Best, Hot, New, Rising, Top, Controversial, Popular, All) and Close. Detail and Comments menus offer Comments / Back to post / Back to feed and Close.
 6. **Back / Exit** → Double-tap goes back from Detail and Comments; double-tap on the feed exits the app.
 
+### Your own Reddit login
+
+Without a login the app uses a connection shared by every user, which Reddit can rate limit ("too many requests"). Settings > *Your Reddit login* has a step-by-step guide (Chrome/Edge, Firefox, Safari) for copying your `token_v2` and `reddit_session` cookies; the phone Home screen and the glasses suggest it whenever the shared connection is limited. A personal login is more reliable and unlocks your own personalised Best feed.
+
 ## Tech Stack
 
 | Layer           | Technology                                             |
