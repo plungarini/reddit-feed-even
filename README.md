@@ -28,8 +28,8 @@ Reddit Feed brings the front page of the internet to your G2 glasses. It fetches
 2. **Feed** → Scroll down/up to highlight one of four posts. Double-scroll at the bottom to load the next page.
 3. **Detail** → Single-tap a highlighted post to open its full text and link preview. Scroll to read long content.
 4. **Comments** → Single-tap again in detail to load top comments. Double-scroll paginates through comment pages.
-5. **Menu** → Double-tap in the feed to open the endpoint menu, scroll to highlight, and tap to switch feeds.
-6. **Back** → Double-tap anywhere to go back to the previous screen.
+5. **Menu** → Tap, then long press opens the native menu: Refresh, the feeds (Best, Hot, New, Rising, Top, Controversial, Popular, All) and Close. Detail and Comments menus offer Comments / Back to post / Back to feed and Close.
+6. **Back / Exit** → Double-tap goes back from Detail and Comments; double-tap on the feed exits the app.
 
 ## Tech Stack
 
@@ -39,7 +39,7 @@ Reddit Feed brings the front page of the internet to your G2 glasses. It fetches
 | Build tool      | Vite `^8.0.3`                                          |
 | Companion UI    | React `^19.2.4`, Tailwind CSS `^4.2.2`, `even-toolkit` |
 | Backend proxy   | Hono + Cloudflare Workers (`wrangler`)                 |
-| Packaging       | `evenhub-cli` `^0.1.11`                                |
+| Packaging       | `evenhub-cli` `0.2.0`                                |
 
 ## Getting Started
 
