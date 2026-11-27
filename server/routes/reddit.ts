@@ -1,6 +1,20 @@
 import { Hono } from 'hono';
+import type { Env } from '../types/env';
+import {
+	buildCacheKey,
+	clampFreshSeconds,
+	fetchWithCache,
+	isCacheablePath,
+	KvFeedStore,
+	LayeredFeedStore,
+	MemoryFeedStore,
+	type UpstreamResult,
+} from '../utils/feed-cache';
 
-const router = new Hono();
+const router = new Hono<{ Bindings: Env }>();
+
+// One memory layer per isolate; KV (when bound) shares copies between isolates.
+const memoryStore = new MemoryFeedStore();
 const FORWARDED_HEADERS = ['content-type', 'retry-after', 'x-ratelimit-used', 'x-ratelimit-remaining', 'x-ratelimit-reset'];
 
 function buildProxyHeaders(response: Response): Headers {
@@ -76,10 +90,27 @@ router.get('/test-auth', async (c) => {
 });
 
 // ─── Reddit API proxy ───────────────────
+async function fetchFromReddit(url: string, headers: Record<string, string>): Promise<UpstreamResult> {
+	const response = await fetch(url, { headers, redirect: 'follow' });
+	const body = await response.text();
+	if (!response.ok) {
+		console.error(
+			`[Proxy] Reddit API error: ${response.status} retry-after=${response.headers.get('retry-after')} reset=${response.headers.get('x-ratelimit-reset')}`,
+			body.slice(0, 300),
+		);
+	}
+	return {
+		status: response.status,
+		body,
+		contentType: response.headers.get('content-type') ?? '',
+		headers: buildProxyHeaders(response),
+	};
+}
+
 router.all('/:proxyPath{.+}', async (c) => {
 	try {
 		const path = c.req.param('proxyPath');
-		const redditUrl = new URL(`https://www.reddit.com/${path}`);
+		const redditUrl = new URL(`${c.env?.REDDIT_ORIGIN ?? 'https://www.reddit.com'}/${path}`);
 		const query = c.req.query();
 		for (const [k, v] of Object.entries(query)) {
 			redditUrl.searchParams.set(k, String(v));
@@ -101,31 +132,38 @@ router.all('/:proxyPath{.+}', async (c) => {
 			headers['Cookie'] = cookies.join('; ');
 		}
 
-		const response = await fetch(redditUrl.toString(), {
-			headers,
-			redirect: 'follow',
-		});
+		// Anonymous public listings are shared between users; anything with cookies is personal and bypasses the cache.
+		const shareable = c.req.method === 'GET' && cookies.length === 0 && isCacheablePath(path);
 
-		const proxyHeaders = buildProxyHeaders(response);
-
-		if (!response.ok) {
-			const error = await response.text();
-			console.error(
-				`[Proxy] Reddit API error: ${response.status} retry-after=${response.headers.get('retry-after')} reset=${response.headers.get('x-ratelimit-reset')}`,
-				error,
-			);
-			return new Response(error || JSON.stringify({ error: `Reddit API error: ${response.status}` }), {
-				status: response.status,
-				statusText: response.statusText,
-				headers: proxyHeaders,
+		let result: UpstreamResult & { cacheStatus: string; ageSeconds: number };
+		if (shareable) {
+			const store = new LayeredFeedStore(memoryStore, c.env?.FEED_CACHE ? new KvFeedStore(c.env.FEED_CACHE) : null);
+			const cached = await fetchWithCache({
+				key: buildCacheKey(path, query),
+				store,
+				freshSeconds: clampFreshSeconds(c.env?.FEED_CACHE_TTL_SECONDS),
+				fetchUpstream: () => fetchFromReddit(redditUrl.toString(), headers),
 			});
+			result = {
+				status: cached.status,
+				body: cached.body,
+				contentType: cached.contentType,
+				headers: cached.headers ?? new Headers({ 'content-type': cached.contentType }),
+				cacheStatus: cached.cacheStatus,
+				ageSeconds: cached.ageSeconds,
+			};
+		} else {
+			result = { ...(await fetchFromReddit(redditUrl.toString(), headers)), cacheStatus: 'BYPASS', ageSeconds: 0 };
 		}
 
-		const text = await response.text();
-		return new Response(text, {
-			status: response.status,
-			statusText: response.statusText,
-			headers: proxyHeaders,
+		const responseHeaders = new Headers(result.headers);
+		responseHeaders.set('x-cache', result.cacheStatus);
+		if (result.cacheStatus === 'HIT' || result.cacheStatus === 'STALE') {
+			responseHeaders.set('x-cache-age', String(result.ageSeconds));
+		}
+		return new Response(result.body || (result.status >= 400 ? JSON.stringify({ error: `Reddit API error: ${result.status}` }) : ''), {
+			status: result.status,
+			headers: responseHeaders,
 		});
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);

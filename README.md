@@ -35,6 +35,12 @@ Reddit Feed brings the front page of the internet to your G2 glasses. It fetches
 
 Without a login the app uses a connection shared by every user, which Reddit can rate limit ("too many requests"). Settings > *Your Reddit login* has a step-by-step guide (Chrome/Edge, Firefox, Safari) for copying your `token_v2` and `reddit_session` cookies; the phone Home screen and the glasses suggest it whenever the shared connection is limited. A personal login is more reliable and unlocks your own personalised Best feed.
 
+### Worker cache and health check
+
+The Cloudflare worker shares one Reddit fetch between all users who have no personal login: public listings (hot, new, r/popular, comments...) are cached for 3 minutes, and only real JSON `200` answers are stored (blocks, `403`/`429` and HTML are never cached). When Reddit later refuses, the last good copy is served for up to 6 hours (`x-cache: STALE`). Requests that carry personal cookies always bypass the cache. Bind a KV namespace named `FEED_CACHE` (see `wrangler.toml`) to share copies across isolates.
+
+`GET /api/health/upstream` probes Reddit once a minute and reports `ok`, `blocked`, `rate_limited` or `error`, the worker's Cloudflare location, and the cache settings (HTTP 503 when Reddit is not answering).
+
 ## Tech Stack
 
 | Layer           | Technology                                             |
