@@ -3,9 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { clearExpiredEntries, clearPreviewCache, PREVIEW_CACHE_CONFIG, setPreviewCacheTtl } from '../../api/preview-cache';
 import {
-	accountMismatch,
 	checkSession,
-	checkTokenV2,
 	describeLoginExpiry,
 	hasCustomAuth,
 	normalizeCookieValue,
@@ -60,7 +58,6 @@ function clearAll() {
 }
 
 export function SettingsView() {
-	const [token, setToken] = useState('');
 	const [session, setSession] = useState('');
 	const [proxyUrl, setProxyUrl] = useState(ENV_PROXY_URL || '');
 	const [feed, setFeed] = useState('hot');
@@ -102,7 +99,6 @@ export function SettingsView() {
 				]);
 
 				setSavedCustom(hasCustomAuth(auth));
-				if (auth.tokenV2) setToken(auth.tokenV2);
 				if (auth.session) setSession(auth.session);
 				if (auth.userAgent) setUserAgent(auth.userAgent);
 
@@ -123,30 +119,24 @@ export function SettingsView() {
 		})();
 	}, []);
 
-	const tokenClean = normalizeCookieValue(token, 'token_v2');
 	const sessionClean = normalizeCookieValue(session, 'reddit_session');
-	const tokenCheck = checkTokenV2(tokenClean);
 	const sessionFormat = checkSession(sessionClean);
-	// What the dates inside the pasted values say, so old or expired values are obvious before saving.
-	const tokenExpiry = tokenCheck.ok ? describeLoginExpiry('token_v2', tokenClean) : null;
-	const sessionExpiry = sessionFormat.ok ? describeLoginExpiry('reddit_session', sessionClean) : null;
+	// What the date inside the pasted value says, so an old or expired value is obvious before saving.
+	const sessionExpiry = sessionFormat.ok ? describeLoginExpiry(sessionClean) : null;
 	const sessionCheck = sessionExpiry?.tone === 'error' ? { ok: false as const, message: sessionExpiry.text } : sessionFormat;
-	const mismatch = tokenCheck.ok && sessionFormat.ok ? accountMismatch(tokenClean, sessionClean) : null;
-	const loginTouched = Boolean(token.trim() || session.trim());
+	const loginTouched = Boolean(session.trim());
 
 	async function handleSaveSettings() {
 		const trimmedProxy = proxyUrl.trim();
 		const finalProxyUrl = trimmedProxy || ENV_PROXY_URL || 'https://reddit-feed-even.plungarini.workers.dev';
 
-		// Both cookies are saved together or not at all: half a login would just fail with 403.
-		if (loginTouched && (!tokenCheck.ok || !sessionCheck.ok)) {
-			setToast('Fix the Reddit login fields first, or clear both to use the shared connection.');
+		if (loginTouched && !sessionCheck.ok) {
+			setToast('Fix the Reddit login first, or clear it to browse logged out.');
 			return;
 		}
 
 		const auth = {
 			type: 'cookie' as const,
-			tokenV2: tokenClean,
 			session: sessionClean,
 			userAgent: userAgent.trim() || 'reddit-feed-even/1.0',
 		};
@@ -181,15 +171,15 @@ export function SettingsView() {
 				<Card padding="default" className="flex flex-col gap-4">
 					<div className="flex items-center justify-between gap-3">
 						<p className="text-normal-title text-text">
-							{savedCustom ? 'Using your own login' : 'Using the shared connection'}
+							{savedCustom ? 'Using your own login' : 'Browsing logged out'}
 						</p>
-						<Badge variant={savedCustom ? 'positive' : 'neutral'}>{savedCustom ? 'Personal' : 'Shared'}</Badge>
+						<Badge variant={savedCustom ? 'positive' : 'neutral'}>{savedCustom ? 'Logged in' : 'Logged out'}</Badge>
 					</div>
 					{!savedCustom && (
 						<>
 							<p className="text-normal-body text-text-dim">
-								Without your own login the app uses a connection shared with everyone, which Reddit can slow down
-								("too many requests"). Adding your own login fixes that:
+								Without a login the app can read most public feeds, but not New, and Reddit limits logged-out requests more
+								strictly. Adding your own login fixes that:
 							</p>
 							<LoginBenefits />
 						</>
@@ -204,20 +194,12 @@ export function SettingsView() {
 					{guideOpen && <RedditLoginGuide />}
 				</Card>
 				<Card>
-					<SettingsGroup label="Paste your two values">
-						<Field
-							label="token_v2"
-							hint="The long cookie starting with eyJ."
-							error={loginTouched && !tokenCheck.ok ? tokenCheck.message : null}
-							status={tokenExpiry}
-						>
-							<Input type="password" placeholder="eyJhb…" value={token} onChange={(e) => setToken(e.target.value)} />
-						</Field>
+					<SettingsGroup label="Paste your login">
 						<Field
 							label="reddit_session"
-							hint="The reddit_session cookie, used together with token_v2."
+							hint="The reddit_session cookie. The app uses it to get its own short-lived access tokens."
 							error={loginTouched && !sessionCheck.ok ? sessionCheck.message : null}
-							status={mismatch ? { tone: 'warn', text: mismatch } : sessionExpiry}
+							status={sessionExpiry}
 						>
 							<Input
 								type="password"
@@ -276,7 +258,7 @@ export function SettingsView() {
 				<SectionHeader title="Advanced" />
 				<Card>
 					<SettingsGroup label="Expert settings">
-						<Field label="Backend Proxy URL" hint="CORS proxy for Reddit API calls (e.g., http://192.168.1.100:3001).">
+						<Field label="Worker URL" hint="The server that renews your Reddit login token and builds link previews. Leave the default unless you run your own (e.g., http://192.168.1.100:3001).">
 							<Input
 								type="url"
 								placeholder="https://reddit-feed-even.plungarini.workers.dev"

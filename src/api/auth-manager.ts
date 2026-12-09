@@ -1,9 +1,7 @@
 /**
  * Reddit Authentication Manager
  *
- * Handles cookie-based authentication with Reddit.
- * The actual cookie setting happens in the proxy server (server/index.ts).
- * This class just manages the token/config and builds headers for the proxy.
+ * Holds the user's pasted reddit_session; TokenManager turns it into bearer tokens.
  */
 
 import { AuthConfig } from '../core/types';
@@ -17,28 +15,6 @@ export class AuthManager {
 	}
 
 	/**
-	 * Build request headers for the proxy.
-	 * The proxy will convert X-Reddit-Token and X-Reddit-Session to Cookie header.
-	 */
-	buildHeaders(extra: Record<string, string> = {}): Record<string, string> {
-		const headers: Record<string, string> = {
-			'User-Agent': this.config.userAgent,
-			Accept: 'application/json',
-			...extra,
-		};
-
-		// Send tokens to proxy via custom headers (proxy converts to Cookie)
-		if (this.config.tokenV2) {
-			headers['X-Reddit-Token'] = this.config.tokenV2;
-		}
-		if (this.config.session) {
-			headers['X-Reddit-Session'] = this.config.session;
-		}
-
-		return headers;
-	}
-
-	/**
 	 * Initialize authentication.
 	 * For feed reading, we just need to have the tokens.
 	 */
@@ -47,17 +23,16 @@ export class AuthManager {
 			return;
 		}
 
-		console.log('[AuthManager] Initializing, tokenV2 present:', !!this.config.tokenV2);
 		console.log('[AuthManager] Session present:', !!this.config.session);
 
 		this.isInitialized = true;
 	}
 
 	/**
-	 * Check if authenticated (has token)
+	 * True when the user saved a reddit_session (a personal login)
 	 */
 	isAuthenticated(): boolean {
-		return !!(this.config.tokenV2 && this.config.session);
+		return !!this.config.session;
 	}
 
 	/**

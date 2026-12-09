@@ -5,9 +5,8 @@
  * requests when approaching limits.
  * 
  * Reddit rate limits:
- * - OAuth: 60 requests/minute
- * - Cookie-based: ~30-40 requests/minute (estimated)
- * - Unauthenticated: ~10-20 requests/minute (estimated)
+ * - oauth.reddit.com answers ~100 requests per 10 minutes (reported in x-ratelimit-* headers)
+ * - Logged-out tokens may be limited more strictly (not measured)
  */
 
 import { RateLimitState } from '../core/types';

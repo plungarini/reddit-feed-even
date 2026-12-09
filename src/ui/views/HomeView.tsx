@@ -1,7 +1,9 @@
-import { Badge, Card, Loading, SectionHeader, Skeleton, allIcons } from 'even-toolkit/web';
+import { Badge, Button, Card, Loading, SectionHeader, Skeleton, allIcons } from 'even-toolkit/web';
 import { IcFeatWiki } from 'even-toolkit/web/icons/svg-icons';
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { loadLinkPreview, type LinkPreviewData } from '../../api/link-preview';
+import { needsLoginSetup } from '../../core/auth-helpers';
 import { getApiBaseUrl } from '../../core/config-manager';
 import { fmtScore, fmtTimeAgo, normalizeWebText, splitTextWithLinks } from '../../shared/utils';
 import type { ActivePostPreview } from '../../shared/webview-state';
@@ -89,15 +91,21 @@ function EmptyFeedState() {
 }
 
 function ErrorState({ message }: { message: string | null }) {
+	const navigate = useNavigate();
+	const loginIssue = needsLoginSetup(message);
 	return (
 		<div className="flex flex-col gap-4 p-4 pb-10">
 			<SectionHeader title="Home" />
 			<Card padding="default" className="bg-negative-alpha flex flex-col gap-2">
 				<p className="text-detail uppercase tracking-wide text-text-dim">Preview unavailable</p>
 				<p className="text-normal-body text-negative">{message || 'The app hit an error while loading the feed.'}</p>
-				<p className="text-detail text-text-dim">
-					Check Status for runtime details or Settings for auth and proxy configuration.
-				</p>
+				{loginIssue ? (
+					<Button variant="highlight" onClick={() => navigate('/settings', { state: { focus: 'login' } })}>
+						Set up my login
+					</Button>
+				) : (
+					<p className="text-detail text-text-dim">Check Status for runtime details or Settings for your Reddit login.</p>
+				)}
 			</Card>
 		</div>
 	);

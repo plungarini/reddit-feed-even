@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { jwtExpiryMs, TokenManager, TokenRefreshError, type TokenStore } from '../src/api/token-manager';
+import { jwtExpiryMs, TokenManager, type TokenStore } from '../src/api/token-manager';
 
 const NOW = 1_800_000_000_000;
 
@@ -29,7 +29,6 @@ function workerReturning(token: string) {
 function make(over: Partial<ConstructorParameters<typeof TokenManager>[0]> = {}) {
 	return new TokenManager({
 		getSession: () => 'session-abcdefghijklmnop',
-		getSeedToken: () => '',
 		getBaseUrl: () => 'https://worker.example/',
 		now: () => NOW,
 		...over,
@@ -45,18 +44,10 @@ describe('jwtExpiryMs', () => {
 });
 
 describe('TokenManager', () => {
-	it('uses the pasted token while it is valid and never calls the worker', async () => {
-		const seed = jwt(NOW + 3_600_000);
-		const fetchFn = workerReturning('unused');
-		const m = make({ getSeedToken: () => seed, fetchFn });
-		expect(await m.getToken()).toBe(seed);
-		expect(fetchFn).not.toHaveBeenCalled();
-	});
-
-	it('refreshes through the worker when the pasted token is near expiry', async () => {
+	it('refreshes through the worker and sends the session', async () => {
 		const fresh = jwt(NOW + 86_400_000);
 		const fetchFn = workerReturning(fresh);
-		const m = make({ getSeedToken: () => jwt(NOW + 60_000), fetchFn });
+		const m = make({ fetchFn });
 		expect(await m.getToken()).toBe(fresh);
 		expect(fetchFn).toHaveBeenCalledTimes(1);
 		const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
@@ -95,15 +86,52 @@ describe('TokenManager', () => {
 		expect(JSON.parse(store.value as string).token).toBe(fresh);
 	});
 
-	it('invalidate drops the pasted token and forces a refresh', async () => {
-		const seed = jwt(NOW + 3_600_000);
+	it('invalidate drops the cached token and forces a refresh', async () => {
+		const first = jwt(NOW + 86_400_000);
+		const second = jwt(NOW + 90_000_000);
+		const fetchFn = vi
+			.fn()
+			.mockResolvedValueOnce(new Response(JSON.stringify({ token: first }), { status: 200 }))
+			.mockResolvedValueOnce(new Response(JSON.stringify({ token: second }), { status: 200 }));
+		const m = make({ fetchFn, store: memoryStore() });
+		expect(await m.getToken()).toBe(first);
+		await m.invalidate();
+		expect(await m.getToken()).toBe(second);
+		expect(fetchFn).toHaveBeenCalledTimes(2);
+	});
+
+	it('uses a token that is close to expiry at once and renews it in the background', async () => {
+		const old = jwt(NOW + 2 * 3_600_000);
 		const fresh = jwt(NOW + 86_400_000);
 		const fetchFn = workerReturning(fresh);
-		const m = make({ getSeedToken: () => seed, fetchFn, store: memoryStore() });
-		expect(await m.getToken()).toBe(seed);
-		await m.invalidate();
-		expect(await m.getToken()).toBe(fresh);
+		const store = memoryStore(JSON.stringify({ token: old, sid: 'session-abcdefghijklmnop'.slice(-16) }));
+		const m = make({ store, fetchFn });
+		expect(await m.getToken()).toBe(old);
+		await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
+		await vi.waitFor(async () => expect(await m.getToken()).toBe(fresh));
 		expect(fetchFn).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps using the current token when the background renewal fails, and does not hammer the worker', async () => {
+		const old = jwt(NOW + 2 * 3_600_000);
+		const fetchFn = vi.fn(async () => new Response('{}', { status: 502 }));
+		const store = memoryStore(JSON.stringify({ token: old, sid: 'session-abcdefghijklmnop'.slice(-16) }));
+		const m = make({ store, fetchFn });
+		expect(await m.getToken()).toBe(old);
+		await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
+		expect(await m.getToken()).toBe(old);
+		expect(await m.getToken()).toBe(old);
+		expect(fetchFn).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not renew early when the token still has plenty of time', async () => {
+		const fetchFn = workerReturning('unused');
+		const good = jwt(NOW + 20 * 3_600_000);
+		const store = memoryStore(JSON.stringify({ token: good, sid: 'session-abcdefghijklmnop'.slice(-16) }));
+		const m = make({ store, fetchFn });
+		expect(await m.getToken()).toBe(good);
+		await m.getToken();
+		expect(fetchFn).not.toHaveBeenCalled();
 	});
 
 	it('refuses to call Reddit with a reddit_session that is already expired', async () => {
@@ -113,9 +141,25 @@ describe('TokenManager', () => {
 		expect(fetchFn).not.toHaveBeenCalled();
 	});
 
-	it('explains a refused refresh and a missing session', async () => {
+	it('asks for a logged-out token when no session is saved, without sending any session header', async () => {
+		const fresh = jwt(NOW + 86_400_000);
+		const fetchFn = workerReturning(fresh);
+		const m = make({ getSession: () => '', fetchFn });
+		expect(await m.getToken()).toBe(fresh);
+		const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+		expect(init.headers as Record<string, string>).not.toHaveProperty('X-Reddit-Session');
+	});
+
+	it('never reuses a logged-out token for a logged-in session', async () => {
+		const anon = JSON.stringify({ token: jwt(NOW + 86_400_000), sid: 'anonymous' });
+		const fresh = jwt(NOW + 90_000_000);
+		const fetchFn = workerReturning(fresh);
+		expect(await make({ store: memoryStore(anon), fetchFn }).getToken()).toBe(fresh);
+		expect(fetchFn).toHaveBeenCalledTimes(1);
+	});
+
+	it('explains a refused refresh', async () => {
 		const refused = make({ fetchFn: vi.fn(async () => new Response('{}', { status: 502 })) });
 		await expect(refused.getToken()).rejects.toMatchObject({ name: 'TokenRefreshError', status: 502 });
-		await expect(make({ getSession: () => '' }).getToken()).rejects.toBeInstanceOf(TokenRefreshError);
 	});
 });

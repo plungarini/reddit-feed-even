@@ -32,7 +32,7 @@ let renderQueued = false;
 // Transient active endpoint — NOT persisted; resets to config default on reload
 let activeEndpoint: FeedEndpoint = 'hot';
 
-// True when the user saved their own Reddit login; otherwise the shared connection is in use.
+// True when the user saved their own Reddit login; otherwise the app browses logged out.
 let usesCustomAuth = false;
 
 // ─── Loading animation state ─────────────────────────────────────────────────
@@ -174,7 +174,7 @@ async function main() {
 	// Load configuration (defaults < saved < auth overrides)
 	const config = await loadConfig();
 
-	const hasAuth = !!(config.auth.tokenV2 && config.auth.session);
+	const hasAuth = !!config.auth.session;
 	const customAuth = hasCustomAuth(await loadAuth());
 	usesCustomAuth = customAuth;
 	debugState({ hasAuth, customAuth, activePost: null });

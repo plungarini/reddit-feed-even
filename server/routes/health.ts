@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Env } from '../types/env';
-import { clampFreshSeconds, FEED_CACHE_CONFIG } from '../utils/feed-cache';
+import { mintToken } from './token';
 
 const router = new Hono<{ Bindings: Env }>();
 
@@ -32,37 +32,35 @@ function classify(status: number): UpstreamState {
 	return 'error';
 }
 
-async function probeUpstream(origin: string): Promise<UpstreamProbe> {
+/** Same path the app takes: mint a logged-out token, then read one public listing with it. */
+async function probeUpstream(): Promise<UpstreamProbe> {
 	const started = Date.now();
+	const done = (state: UpstreamState, status: number | null, detail: string | null): UpstreamProbe => ({
+		state,
+		status,
+		ms: Date.now() - started,
+		checkedAt: Date.now(),
+		detail,
+	});
 	try {
-		const response = await fetch(`${origin}/r/popular/hot.json?limit=1`, {
-			headers: { 'User-Agent': 'reddit-feed-even/1.0', Accept: 'application/json' },
-			redirect: 'follow',
+		const minted = await mintToken(undefined);
+		if (!minted.ok) return done(minted.upstreamStatus === 429 ? 'rate_limited' : 'error', minted.upstreamStatus ?? null, minted.error);
+
+		const response = await fetch('https://oauth.reddit.com/r/popular/hot?limit=1&raw_json=1', {
+			headers: { Authorization: `Bearer ${minted.token}`, 'User-Agent': 'reddit-feed-even/1.0', Accept: 'application/json' },
 		});
 		const contentType = response.headers.get('content-type') ?? '';
 		// A 200 that is not JSON is a login or interstitial page, not a working feed.
 		const state: UpstreamState = response.status === 200 && !/json/i.test(contentType) ? 'blocked' : classify(response.status);
-		return {
-			state,
-			status: response.status,
-			ms: Date.now() - started,
-			checkedAt: Date.now(),
-			detail: state === 'ok' ? null : `Reddit answered ${response.status} (${contentType || 'no content type'})`,
-		};
+		return done(state, response.status, state === 'ok' ? null : `Reddit answered ${response.status} (${contentType || 'no content type'})`);
 	} catch (error) {
-		return {
-			state: 'error',
-			status: null,
-			ms: Date.now() - started,
-			checkedAt: Date.now(),
-			detail: error instanceof Error ? error.message : String(error),
-		};
+		return done('error', null, error instanceof Error ? error.message : String(error));
 	}
 }
 
 router.get('/upstream', async (c) => {
 	const fresh = lastProbe && Date.now() - lastProbe.checkedAt < PROBE_TTL_MS;
-	const probe = fresh && lastProbe ? lastProbe : (lastProbe = await probeUpstream(c.env?.REDDIT_ORIGIN ?? 'https://www.reddit.com'));
+	const probe = fresh && lastProbe ? lastProbe : (lastProbe = await probeUpstream());
 	const cf = (c.req.raw as Request & { cf?: { colo?: string; country?: string } }).cf;
 
 	return c.json(
@@ -74,12 +72,6 @@ router.get('/upstream', async (c) => {
 				country: cf?.country ?? null,
 				environment: c.env?.ENVIRONMENT ?? null,
 			},
-			cache: {
-				kvBound: Boolean(c.env?.FEED_CACHE),
-				freshSeconds: clampFreshSeconds(c.env?.FEED_CACHE_TTL_SECONDS),
-				staleSeconds: FEED_CACHE_CONFIG.STALE_SECONDS,
-			},
-			oauth: { configured: false },
 		},
 		probe.state === 'ok' ? 200 : 503,
 	);

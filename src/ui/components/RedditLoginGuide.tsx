@@ -35,21 +35,17 @@ function stepsFor(browser: Browser): Step[] {
 		{ title: 'Open the browser developer tools', body: openTools[browser] },
 		{ title: 'Open the cookies list', body: openCookies[browser] },
 		{
-			title: 'Copy token_v2',
-			body: 'Find the row named token_v2. Double-click its Value, select all (Ctrl/Cmd + A) and copy. It is a very long text that starts with "eyJ".',
-		},
-		{
 			title: 'Copy reddit_session',
-			body: 'Do the same for the row named reddit_session. Copy only its Value, not the name.',
+			body: 'Find the row named reddit_session. Double-click its Value, select all (Ctrl/Cmd + A) and copy. Copy only the Value, not the name.',
 		},
 		{
-			title: 'Send both to your phone and paste them below',
-			body: 'Use a notes app, AirDrop or a password manager to move the two values to your phone. Paste each one in its box below, then press Save.',
+			title: 'Send it to your phone and paste it below',
+			body: 'Use a notes app, AirDrop or a password manager to move the value to your phone. Paste it in the box below, then press Save.',
 		},
 	];
 }
 
-/** Step-by-step instructions for getting the two Reddit cookies. */
+/** Step-by-step instructions for getting the Reddit login cookie. */
 export function RedditLoginGuide() {
 	const [browser, setBrowser] = useState<Browser>('chrome');
 	const steps = stepsFor(browser);
@@ -88,10 +84,10 @@ export function RedditLoginGuide() {
 			</ol>
 
 			<Card padding="default" className="bg-negative-alpha flex flex-col gap-1">
-				<p className="text-normal-title text-text">Treat these like a password</p>
+				<p className="text-normal-title text-text">Treat this like a password</p>
 				<p className="text-detail text-text-dim">
-					Anyone with these two values can use your Reddit account. Never share them or post screenshots of them. They
-					stay on this device and are sent only to this app's Reddit proxy to load your feed. If the feed stops loading
+					Anyone with this value can use your Reddit account. Never share them or post screenshots of them. They
+					stay on this device. It is sent only to this app's worker, to get a short-lived access token, and that token goes to Reddit to load your feed. If the feed stops loading
 					some day, your login expired: repeat the steps above.
 				</p>
 			</Card>
