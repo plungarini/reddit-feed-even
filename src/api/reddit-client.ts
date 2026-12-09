@@ -1,8 +1,9 @@
 /**
  * Reddit API Client
  *
- * Proxies all requests through the local Express server (server/index.ts)
- * which sets Cookie headers server-side — the browser Fetch API cannot.
+ * With a saved login, calls oauth.reddit.com directly using a bearer token (it allows CORS);
+ * the worker is only used to renew that token (see TokenManager). Without a login it falls
+ * back to the worker's anonymous proxy.
  */
 
 import { ApiConfig, FeedConfig, RedditClientInterface, RedditComment, RedditListing, RedditPost } from '../core/types';
@@ -10,6 +11,10 @@ import { MAX_UPGRADE_LENGTH } from '../shared/constants';
 import { clamp } from '../shared/utils';
 import { AuthManager } from './auth-manager';
 import { RateLimiter } from './rate-limiter';
+import { TokenManager } from './token-manager';
+import { bridgeTokenStore } from './token-store';
+
+const OAUTH_ORIGIN = 'https://oauth.reddit.com';
 
 export class RedditRateLimitError extends Error {
 	readonly retryAfterSeconds: number;
@@ -25,11 +30,18 @@ export class RedditClient implements RedditClientInterface {
 	private readonly auth: AuthManager;
 	private readonly rateLimiter: RateLimiter;
 	private readonly apiConfig: ApiConfig;
+	private readonly tokens: TokenManager;
 
 	constructor(auth: AuthManager, rateLimiter: RateLimiter, apiConfig: ApiConfig) {
 		this.auth = auth;
 		this.rateLimiter = rateLimiter;
 		this.apiConfig = apiConfig;
+		this.tokens = new TokenManager({
+			getSession: () => this.auth.getConfig().session ?? '',
+			getSeedToken: () => this.auth.getConfig().tokenV2 ?? '',
+			getBaseUrl: () => this.apiConfig.baseUrl,
+			store: bridgeTokenStore,
+		});
 	}
 
 	async initialize(): Promise<void> {
@@ -64,17 +76,21 @@ export class RedditClient implements RedditClientInterface {
 	private async get<T>(path: string, params: Record<string, string> = {}, isRetry = false): Promise<T> {
 		await this.rateLimiter.throttle();
 
-		const url = new URL(`${this.baseUrl}${path}`);
+		const direct = this.auth.isAuthenticated();
+		// oauth.reddit.com serves the same listings without the `.json` suffix.
+		const url = new URL(direct ? `${OAUTH_ORIGIN}${path.replace(/\.json$/, '')}` : `${this.baseUrl}${path}`);
 		for (const [key, value] of Object.entries(params)) {
 			if (value !== undefined && value !== null) url.searchParams.set(key, value);
 		}
+		if (direct) url.searchParams.set('raw_json', '1');
 
-		console.log(`[RedditClient] GET ${url.toString()} (retry=${isRetry})`);
+		console.log(`[RedditClient] GET ${url.toString()} (${direct ? 'oauth' : 'proxy'}, retry=${isRetry})`);
 
 		let response: Response;
 		try {
+			const headers = direct ? { Authorization: `Bearer ${await this.tokens.getToken()}`, Accept: 'application/json' } : this.proxyHeaders();
 			response = await fetch(url.toString(), {
-				headers: this.proxyHeaders(),
+				headers,
 				signal: AbortSignal.timeout(30_000),
 			});
 		} catch (err) {
@@ -98,6 +114,13 @@ export class RedditClient implements RedditClientInterface {
 				const resetSeconds = getRetryDelaySeconds(response.headers, this.rateLimiter.getState().resetSeconds || 60);
 				console.warn(`[RedditClient] 429 Rate Limit. Retry in ${resetSeconds}s.`);
 				throw new RedditRateLimitError(resetSeconds);
+			}
+
+			if (direct && response.status === 401 && !isRetry) {
+				// The token was rejected (expired early or revoked): mint a new one and try once more.
+				console.warn('[RedditClient] 401 from oauth, refreshing token and retrying once.');
+				await this.tokens.invalidate();
+				return this.get<T>(path, params, true);
 			}
 
 			if (response.status === 401 || response.status === 403) {
