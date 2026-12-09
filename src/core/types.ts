@@ -85,7 +85,6 @@ export interface AppConfig {
 
 export interface AuthConfig {
 	type: 'cookie' | 'oauth';
-	tokenV2?: string;
 	session?: string;
 	userAgent: string;
 }

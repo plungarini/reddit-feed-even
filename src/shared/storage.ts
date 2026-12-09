@@ -2,6 +2,11 @@ import { waitForEvenAppBridge } from '@evenrealities/even_hub_sdk';
 
 type Bridge = Awaited<ReturnType<typeof waitForEvenAppBridge>>;
 
+/** Never log stored values (they can hold Reddit tokens); log only their size. */
+function size(value: string | null | undefined): string {
+	return value ? `${value.length} chars` : 'empty';
+}
+
 let bridgePromise: Promise<Bridge | null> | null = null;
 
 async function getBridge(): Promise<Bridge | null> {
@@ -30,20 +35,20 @@ export async function getStoredItem(key: string): Promise<string | null> {
 	if (bridge) {
 		console.log(`[Storage] bridge.getLocalStorage("${key}")`);
 		const value = await bridge.getLocalStorage(key);
-		console.log(`[Storage] bridge.getLocalStorage("${key}") ->`, value);
+		console.log(`[Storage] bridge.getLocalStorage("${key}") -> ${size(value)}`);
 		return value === '' ? null : value;
 	}
 
 	const storage = getBrowserStorage();
 	const value = storage?.getItem(key) ?? null;
-	console.log(`[Storage] localStorage.getItem("${key}") ->`, value);
+	console.log(`[Storage] localStorage.getItem("${key}") -> ${size(value)}`);
 	return value;
 }
 
 export async function setStoredItem(key: string, value: string): Promise<boolean> {
 	const bridge = await getBridge();
 	if (bridge) {
-		console.log(`[Storage] bridge.setLocalStorage("${key}") <-`, value);
+		console.log(`[Storage] bridge.setLocalStorage("${key}") <- ${size(value)}`);
 		const ok = await bridge.setLocalStorage(key, value);
 		console.log(`[Storage] bridge.setLocalStorage("${key}") ->`, ok);
 		return ok;
@@ -57,7 +62,7 @@ export async function setStoredItem(key: string, value: string): Promise<boolean
 
 	try {
 		storage.setItem(key, value);
-		console.log(`[Storage] localStorage.setItem("${key}") <-`, value);
+		console.log(`[Storage] localStorage.setItem("${key}") <- ${size(value)}`);
 		return true;
 	} catch (error) {
 		console.warn('[Storage] Failed to persist item:', error);

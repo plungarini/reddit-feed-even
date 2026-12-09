@@ -10,7 +10,6 @@ const ENV = (globalThis as any).__REDDIT_CLIENT_ENV__ || {};
 
 export const DEFAULT_AUTH: AuthConfig = {
 	type: 'cookie',
-	tokenV2: ENV.REDDIT_TOKEN_V2 || '',
 	session: '',
 	userAgent: ENV.REDDIT_USER_AGENT || 'reddit-feed-even/1.0 (Even Realities)',
 };

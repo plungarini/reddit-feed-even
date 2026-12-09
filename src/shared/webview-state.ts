@@ -28,7 +28,7 @@ export interface WebviewAppState {
 	error: string | null;
 	bridgeReady: boolean;
 	hasAuth: boolean;
-	/** True when the user saved their own token_v2 + reddit_session (not the shared connection). */
+	/** True when the user saved their own reddit_session (otherwise the app browses logged out). */
 	customAuth: boolean;
 	/** True while Reddit is rate limiting the app (429) and a retry countdown runs. */
 	rateLimited: boolean;

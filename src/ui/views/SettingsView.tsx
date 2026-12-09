@@ -2,9 +2,16 @@ import { Badge, Button, Card, Input, SectionHeader, Select, SettingsGroup, Toast
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { clearExpiredEntries, clearPreviewCache, PREVIEW_CACHE_CONFIG, setPreviewCacheTtl } from '../../api/preview-cache';
-import { checkSession, checkTokenV2, hasCustomAuth, normalizeCookieValue } from '../../core/auth-helpers';
+import {
+	checkSession,
+	describeLoginExpiry,
+	hasCustomAuth,
+	normalizeCookieValue,
+	type LoginExpiry,
+} from '../../core/auth-helpers';
 import { ENDPOINTS } from '../../core/config';
 import { clearConfig, loadApiConfig, loadAuth, loadCacheConfig, loadFeedConfig, saveSettings } from '../../core/config-manager';
+import { loadDebugMode, saveDebugMode } from '../../shared/debug-mode';
 import { clamp } from '../../shared/utils';
 import { LoginBenefits } from '../components/LoginBenefits';
 import { RedditLoginGuide } from '../components/RedditLoginGuide';
@@ -16,11 +23,13 @@ function Field({
 	label,
 	hint,
 	error,
+	status,
 	children,
 }: {
 	label: string;
 	hint?: string;
 	error?: string | null;
+	status?: LoginExpiry | null;
 	children: React.ReactNode;
 }) {
 	return (
@@ -29,6 +38,9 @@ function Field({
 				<span className="text-normal-title text-text">{label}</span>
 				{hint && <span className="text-detail text-text-dim">{hint}</span>}
 				{error && <span className="text-detail text-negative">{error}</span>}
+				{!error && status && (
+					<span className={status.tone === 'ok' ? 'text-detail text-text-dim' : 'text-detail text-negative'}>{status.text}</span>
+				)}
 			</div>
 			{children}
 		</div>
@@ -46,7 +58,6 @@ function clearAll() {
 }
 
 export function SettingsView() {
-	const [token, setToken] = useState('');
 	const [session, setSession] = useState('');
 	const [proxyUrl, setProxyUrl] = useState(ENV_PROXY_URL || '');
 	const [feed, setFeed] = useState('hot');
@@ -61,6 +72,7 @@ export function SettingsView() {
 	const [userAgent, setUserAgent] = useState('reddit-feed-even/1.0');
 	const [savedCustom, setSavedCustom] = useState(false);
 	const [guideOpen, setGuideOpen] = useState(false);
+	const [debugLogs, setDebugLogs] = useState(false);
 	const loginRef = useRef<HTMLDivElement>(null);
 	const location = useLocation();
 
@@ -70,6 +82,10 @@ export function SettingsView() {
 		setGuideOpen(true);
 		loginRef.current?.scrollIntoView({ block: 'start' });
 	}, [location.state]);
+
+	useEffect(() => {
+		void loadDebugMode().then(setDebugLogs);
+	}, []);
 
 	useEffect(() => {
 		void (async () => {
@@ -83,7 +99,6 @@ export function SettingsView() {
 				]);
 
 				setSavedCustom(hasCustomAuth(auth));
-				if (auth.tokenV2) setToken(auth.tokenV2);
 				if (auth.session) setSession(auth.session);
 				if (auth.userAgent) setUserAgent(auth.userAgent);
 
@@ -104,25 +119,24 @@ export function SettingsView() {
 		})();
 	}, []);
 
-	const tokenClean = normalizeCookieValue(token, 'token_v2');
 	const sessionClean = normalizeCookieValue(session, 'reddit_session');
-	const tokenCheck = checkTokenV2(tokenClean);
-	const sessionCheck = checkSession(sessionClean);
-	const loginTouched = Boolean(token.trim() || session.trim());
+	const sessionFormat = checkSession(sessionClean);
+	// What the date inside the pasted value says, so an old or expired value is obvious before saving.
+	const sessionExpiry = sessionFormat.ok ? describeLoginExpiry(sessionClean) : null;
+	const sessionCheck = sessionExpiry?.tone === 'error' ? { ok: false as const, message: sessionExpiry.text } : sessionFormat;
+	const loginTouched = Boolean(session.trim());
 
 	async function handleSaveSettings() {
 		const trimmedProxy = proxyUrl.trim();
 		const finalProxyUrl = trimmedProxy || ENV_PROXY_URL || 'https://reddit-feed-even.plungarini.workers.dev';
 
-		// Both cookies are saved together or not at all: half a login would just fail with 403.
-		if (loginTouched && (!tokenCheck.ok || !sessionCheck.ok)) {
-			setToast('Fix the Reddit login fields first, or clear both to use the shared connection.');
+		if (loginTouched && !sessionCheck.ok) {
+			setToast('Fix the Reddit login first, or clear it to browse logged out.');
 			return;
 		}
 
 		const auth = {
 			type: 'cookie' as const,
-			tokenV2: tokenClean,
 			session: sessionClean,
 			userAgent: userAgent.trim() || 'reddit-feed-even/1.0',
 		};
@@ -157,15 +171,15 @@ export function SettingsView() {
 				<Card padding="default" className="flex flex-col gap-4">
 					<div className="flex items-center justify-between gap-3">
 						<p className="text-normal-title text-text">
-							{savedCustom ? 'Using your own login' : 'Using the shared connection'}
+							{savedCustom ? 'Using your own login' : 'Browsing logged out'}
 						</p>
-						<Badge variant={savedCustom ? 'positive' : 'neutral'}>{savedCustom ? 'Personal' : 'Shared'}</Badge>
+						<Badge variant={savedCustom ? 'positive' : 'neutral'}>{savedCustom ? 'Logged in' : 'Logged out'}</Badge>
 					</div>
 					{!savedCustom && (
 						<>
 							<p className="text-normal-body text-text-dim">
-								Without your own login the app uses a connection shared with everyone, which Reddit can slow down
-								("too many requests"). Adding your own login fixes that:
+								Without a login the app can read most public feeds, but not New, and Reddit limits logged-out requests more
+								strictly. Adding your own login fixes that:
 							</p>
 							<LoginBenefits />
 						</>
@@ -180,18 +194,12 @@ export function SettingsView() {
 					{guideOpen && <RedditLoginGuide />}
 				</Card>
 				<Card>
-					<SettingsGroup label="Paste your two values">
-						<Field
-							label="token_v2"
-							hint="The long cookie starting with eyJ."
-							error={loginTouched && !tokenCheck.ok ? tokenCheck.message : null}
-						>
-							<Input type="password" placeholder="eyJhb…" value={token} onChange={(e) => setToken(e.target.value)} />
-						</Field>
+					<SettingsGroup label="Paste your login">
 						<Field
 							label="reddit_session"
-							hint="The reddit_session cookie, used together with token_v2."
+							hint="The reddit_session cookie. The app uses it to get its own short-lived access tokens."
 							error={loginTouched && !sessionCheck.ok ? sessionCheck.message : null}
+							status={sessionExpiry}
 						>
 							<Input
 								type="password"
@@ -250,12 +258,21 @@ export function SettingsView() {
 				<SectionHeader title="Advanced" />
 				<Card>
 					<SettingsGroup label="Expert settings">
-						<Field label="Backend Proxy URL" hint="CORS proxy for Reddit API calls (e.g., http://192.168.1.100:3001).">
+						<Field label="Worker URL" hint="The server that gets your access token and builds link previews. Leave the default unless you run your own. A custom address may be blocked in the store build, which only lists the default server.">
 							<Input
 								type="url"
 								placeholder="https://reddit-feed-even.plungarini.workers.dev"
 								value={proxyUrl}
 								onChange={(e) => setProxyUrl(e.target.value)}
+							/>
+						</Field>
+						<Field label="Debug logs" hint="Adds a Logs tab with the app's activity, for troubleshooting. Your Reddit login is never written to it.">
+							<Toggle
+								checked={debugLogs}
+								onChange={(on: boolean) => {
+									setDebugLogs(on);
+									void saveDebugMode(on);
+								}}
 							/>
 						</Field>
 						<Field label="User Agent" hint="User agent for Reddit API calls.">

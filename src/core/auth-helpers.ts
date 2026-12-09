@@ -1,13 +1,13 @@
 /**
- * Pure helpers for the Reddit login (token_v2 + reddit_session cookies).
+ * Pure helpers for the Reddit login (the reddit_session cookie).
  * Kept free of IO so the setup guide, the settings form and the glasses copy can share them.
  */
 
 import type { AuthConfig } from './types';
 
-/** True when the user saved both cookies, i.e. they are NOT on the shared connection. */
+/** True when the user saved a reddit_session, i.e. they are logged in rather than browsing logged out. */
 export function hasCustomAuth(auth: Partial<AuthConfig> | null | undefined): boolean {
-	return Boolean(auth?.tokenV2?.trim() && auth?.session?.trim());
+	return Boolean(auth?.session?.trim());
 }
 
 /**
@@ -27,16 +27,6 @@ export function normalizeCookieValue(raw: string, cookieName?: string): string {
 
 export type CookieCheck = { ok: true } | { ok: false; message: string };
 
-/** token_v2 is a long JWT that starts with "eyJ". */
-export function checkTokenV2(value: string): CookieCheck {
-	if (!value) return { ok: false, message: 'Paste the value of the token_v2 cookie.' };
-	if (/\s/.test(value)) return { ok: false, message: 'That has spaces in it. Copy only the Value column.' };
-	if (!value.startsWith('eyJ') || value.length < 100) {
-		return { ok: false, message: 'token_v2 should be a long text starting with "eyJ". Re-copy it from the Value column.' };
-	}
-	return { ok: true };
-}
-
 /** reddit_session is also a long token; we only check it is not obviously wrong. */
 export function checkSession(value: string): CookieCheck {
 	if (!value) return { ok: false, message: 'Paste the value of the reddit_session cookie.' };
@@ -49,8 +39,71 @@ export function checkSession(value: string): CookieCheck {
 export function rateLimitMessage(retryInSeconds: number, customAuth: boolean): string {
 	if (customAuth) return `Rate limited. Retrying in ${retryInSeconds}s...`;
 	return [
-		'The shared Reddit connection is busy.',
-		'Add your own Reddit login in the phone app (Settings) for a reliable, personal feed.',
+		'Reddit is limiting logged-out browsing.',
+		'Add your Reddit login in the phone app (Settings) for a higher limit.',
 		`Retrying in ${retryInSeconds}s...`,
 	].join('\n');
+}
+
+// ============================================================================
+// Expiry and account checks (the cookies are JWTs, so their dates can be read offline)
+// ============================================================================
+
+function decodeJwtPayload(jwt: string): Record<string, unknown> | null {
+	try {
+		const payload = jwt.split('.')[1];
+		if (!payload) return null;
+		const padded = payload.replace(/-/g, '+').replace(/_/g, '/');
+		const parsed: unknown = JSON.parse(atob(padded + '='.repeat((4 - (padded.length % 4)) % 4)));
+		return parsed !== null && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Expiry of a JWT in ms since epoch, or null when it cannot be read. Never logs the token. */
+export function jwtExpiryMs(jwt: string): number | null {
+	const exp = decodeJwtPayload(jwt)?.exp;
+	return typeof exp === 'number' && Number.isFinite(exp) ? Math.round(exp * 1000) : null;
+}
+
+/** "5 min", "7 hours", "12 days": a rough, readable size of a time span. */
+export function formatDuration(ms: number): string {
+	const minutes = Math.round(Math.abs(ms) / 60_000);
+	if (minutes < 1) return 'less than a minute';
+	if (minutes < 60) return `${minutes} min`;
+	const hours = Math.round(minutes / 60);
+	if (hours < 48) return `${hours} hour${hours === 1 ? '' : 's'}`;
+	return `${Math.round(hours / 24)} days`;
+}
+
+export interface LoginExpiry {
+	tone: 'ok' | 'warn' | 'error';
+	text: string;
+}
+
+const SESSION_WARN_MS = 7 * 24 * 3_600_000;
+
+/**
+ * Plain-language state of the pasted reddit_session, or null when it is not a readable JWT.
+ * An expired session cannot renew anything, so it is an error; one close to expiry is a warning.
+ */
+export function describeLoginExpiry(jwt: string, now: number = Date.now()): LoginExpiry | null {
+	const exp = jwtExpiryMs(jwt);
+	if (exp === null) return null;
+	const left = exp - now;
+
+	if (left <= 0) {
+		return { tone: 'error', text: `Expired ${formatDuration(left)} ago, so it cannot sign you in. Log in to Reddit again and copy a fresh reddit_session.` };
+	}
+	if (left < SESSION_WARN_MS) {
+		return { tone: 'warn', text: `Expires in ${formatDuration(left)}. Copy a fresh one soon.` };
+	}
+	const date = new Date(exp).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+	return { tone: 'ok', text: `Valid until ${date}.` };
+}
+
+/** True when an error message tells the user to (re)do their Reddit login, so the UI can offer a shortcut to Settings. */
+export function needsLoginSetup(message: string | null | undefined): boolean {
+	return Boolean(message && /logged-in users|reddit_session|login may be out of date/i.test(message));
 }

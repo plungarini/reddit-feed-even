@@ -5,6 +5,7 @@
  * Single source of truth for the API base URL (config.api.baseUrl).
  */
 
+import { describeLoginExpiry } from './auth-helpers';
 import { DEFAULT_CONFIG, mergeConfig } from './config';
 import type { AppConfig, AuthConfig, FeedConfig } from './types';
 import { getStoredItem, removeStoredItem, setStoredItem } from '../shared/storage';
@@ -26,14 +27,13 @@ export async function loadConfig(): Promise<AppConfig> {
 	// Start with defaults, merge saved config
 	let config = mergeConfig(DEFAULT_CONFIG, savedConfig);
 
-	// Also merge auth from separate auth key (for token, session, userAgent)
-	if (savedAuth.tokenV2) config.auth.tokenV2 = savedAuth.tokenV2;
+	// Also merge auth from separate auth key (session, userAgent)
 	if (savedAuth.session) config.auth.session = savedAuth.session;
 	if (savedAuth.userAgent) config.auth.userAgent = savedAuth.userAgent;
 
 	console.log('[ConfigManager] Merged API base URL:', config.api.baseUrl);
-	console.log('[ConfigManager] Auth token present:', !!config.auth.tokenV2);
 	console.log('[ConfigManager] Auth session present:', !!config.auth.session);
+	if (config.auth.session) console.log('[ConfigManager] reddit_session:', describeLoginExpiry(config.auth.session)?.text ?? 'expiry unknown');
 
 	return config;
 }
@@ -67,7 +67,7 @@ export async function saveSettings(options: {
 }): Promise<void> {
 	const { auth, feed, cacheDurationMs, apiBaseUrl } = options;
 
-	// Save auth (no proxyUrl anymore)
+	// Save auth
 	await saveAuth(auth);
 
 	// Save config with api.baseUrl
