@@ -54,3 +54,79 @@ export function rateLimitMessage(retryInSeconds: number, customAuth: boolean): s
 		`Retrying in ${retryInSeconds}s...`,
 	].join('\n');
 }
+
+// ============================================================================
+// Expiry and account checks (the cookies are JWTs, so their dates can be read offline)
+// ============================================================================
+
+function decodeJwtPayload(jwt: string): Record<string, unknown> | null {
+	try {
+		const payload = jwt.split('.')[1];
+		if (!payload) return null;
+		const padded = payload.replace(/-/g, '+').replace(/_/g, '/');
+		const parsed: unknown = JSON.parse(atob(padded + '='.repeat((4 - (padded.length % 4)) % 4)));
+		return parsed !== null && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Expiry of a JWT in ms since epoch, or null when it cannot be read. Never logs the token. */
+export function jwtExpiryMs(jwt: string): number | null {
+	const exp = decodeJwtPayload(jwt)?.exp;
+	return typeof exp === 'number' && Number.isFinite(exp) ? Math.round(exp * 1000) : null;
+}
+
+/** "5 min", "7 hours", "12 days": a rough, readable size of a time span. */
+export function formatDuration(ms: number): string {
+	const minutes = Math.round(Math.abs(ms) / 60_000);
+	if (minutes < 1) return 'less than a minute';
+	if (minutes < 60) return `${minutes} min`;
+	const hours = Math.round(minutes / 60);
+	if (hours < 48) return `${hours} hour${hours === 1 ? '' : 's'}`;
+	return `${Math.round(hours / 24)} days`;
+}
+
+export type LoginKind = 'token_v2' | 'reddit_session';
+export interface LoginExpiry {
+	tone: 'ok' | 'warn' | 'error';
+	text: string;
+}
+
+const SESSION_WARN_MS = 7 * 24 * 3_600_000;
+
+/**
+ * Plain-language state of a pasted cookie, or null when it is not a readable JWT.
+ * token_v2 normally expires within a day and renews by itself, so an old one is only a warning;
+ * an expired reddit_session cannot renew anything and is an error.
+ */
+export function describeLoginExpiry(kind: LoginKind, jwt: string, now: number = Date.now()): LoginExpiry | null {
+	const exp = jwtExpiryMs(jwt);
+	if (exp === null) return null;
+	const left = exp - now;
+
+	if (kind === 'token_v2') {
+		return left <= 0
+			? { tone: 'warn', text: `Expired ${formatDuration(left)} ago. That is normal: token_v2 only lasts about a day and renews itself while reddit_session is valid.` }
+			: { tone: 'ok', text: `Valid for another ${formatDuration(left)}. It renews itself after that.` };
+	}
+
+	if (left <= 0) {
+		return { tone: 'error', text: `Expired ${formatDuration(left)} ago, so it cannot sign you in. Log in to Reddit again and copy a fresh reddit_session.` };
+	}
+	if (left < SESSION_WARN_MS) {
+		return { tone: 'warn', text: `Expires in ${formatDuration(left)}. Copy a fresh one soon.` };
+	}
+	const date = new Date(exp).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+	return { tone: 'ok', text: `Valid until ${date}.` };
+}
+
+/** Warns when token_v2 and reddit_session were copied from two different Reddit accounts. */
+export function accountMismatch(tokenV2: string, session: string): string | null {
+	const tokenAccount = decodeJwtPayload(tokenV2)?.aid;
+	const sessionAccount = decodeJwtPayload(session)?.sub;
+	if (typeof tokenAccount !== 'string' || typeof sessionAccount !== 'string') return null;
+	return tokenAccount === sessionAccount
+		? null
+		: 'token_v2 and reddit_session come from different Reddit accounts. Copy both while logged in to the same one.';
+}
