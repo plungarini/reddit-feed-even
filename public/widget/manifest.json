@@ -1,0 +1,43 @@
+{
+	"layout": "layout.json",
+	"config": {
+		"source": {
+			"type": "string",
+			"source": { "localStorage": "widgetSource" },
+			"required": false
+		}
+	},
+	"interval": { "seconds": 600 },
+	"data": {
+		"interval": 600,
+		"endpoint": "https://reddit-feed-even.plungarini.workers.dev/api/widget",
+		"request": {
+			"method": "GET",
+			"url": "https://reddit-feed-even.plungarini.workers.dev/api/widget",
+			"query": {
+				"source": { "from": "config.source" }
+			}
+		},
+		"responseMap": {
+			"header": "$.header",
+			"title": "$.title",
+			"meta": "$.meta",
+			"more": "$.more"
+		}
+	},
+	"defaultData": {
+		"config": { "source": "hot" },
+		"response": {
+			"header": "Reddit",
+			"title": "Top post appears here",
+			"meta": "",
+			"more": ""
+		}
+	},
+	"bindings": {
+		"header": { "from": "data.header" },
+		"title": { "from": "data.title" },
+		"meta": { "from": "data.meta" },
+		"more": { "from": "data.more" }
+	}
+}
