@@ -2,7 +2,15 @@ import { Badge, Button, Card, Input, SectionHeader, Select, SettingsGroup, Toast
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { clearExpiredEntries, clearPreviewCache, PREVIEW_CACHE_CONFIG, setPreviewCacheTtl } from '../../api/preview-cache';
-import { checkSession, checkTokenV2, hasCustomAuth, normalizeCookieValue } from '../../core/auth-helpers';
+import {
+	accountMismatch,
+	checkSession,
+	checkTokenV2,
+	describeLoginExpiry,
+	hasCustomAuth,
+	normalizeCookieValue,
+	type LoginExpiry,
+} from '../../core/auth-helpers';
 import { ENDPOINTS } from '../../core/config';
 import { clearConfig, loadApiConfig, loadAuth, loadCacheConfig, loadFeedConfig, saveSettings } from '../../core/config-manager';
 import { clamp } from '../../shared/utils';
@@ -16,11 +24,13 @@ function Field({
 	label,
 	hint,
 	error,
+	status,
 	children,
 }: {
 	label: string;
 	hint?: string;
 	error?: string | null;
+	status?: LoginExpiry | null;
 	children: React.ReactNode;
 }) {
 	return (
@@ -29,6 +39,9 @@ function Field({
 				<span className="text-normal-title text-text">{label}</span>
 				{hint && <span className="text-detail text-text-dim">{hint}</span>}
 				{error && <span className="text-detail text-negative">{error}</span>}
+				{!error && status && (
+					<span className={status.tone === 'ok' ? 'text-detail text-text-dim' : 'text-detail text-negative'}>{status.text}</span>
+				)}
 			</div>
 			{children}
 		</div>
@@ -107,7 +120,12 @@ export function SettingsView() {
 	const tokenClean = normalizeCookieValue(token, 'token_v2');
 	const sessionClean = normalizeCookieValue(session, 'reddit_session');
 	const tokenCheck = checkTokenV2(tokenClean);
-	const sessionCheck = checkSession(sessionClean);
+	const sessionFormat = checkSession(sessionClean);
+	// What the dates inside the pasted values say, so old or expired values are obvious before saving.
+	const tokenExpiry = tokenCheck.ok ? describeLoginExpiry('token_v2', tokenClean) : null;
+	const sessionExpiry = sessionFormat.ok ? describeLoginExpiry('reddit_session', sessionClean) : null;
+	const sessionCheck = sessionExpiry?.tone === 'error' ? { ok: false as const, message: sessionExpiry.text } : sessionFormat;
+	const mismatch = tokenCheck.ok && sessionFormat.ok ? accountMismatch(tokenClean, sessionClean) : null;
 	const loginTouched = Boolean(token.trim() || session.trim());
 
 	async function handleSaveSettings() {
@@ -185,6 +203,7 @@ export function SettingsView() {
 							label="token_v2"
 							hint="The long cookie starting with eyJ."
 							error={loginTouched && !tokenCheck.ok ? tokenCheck.message : null}
+							status={tokenExpiry}
 						>
 							<Input type="password" placeholder="eyJhb…" value={token} onChange={(e) => setToken(e.target.value)} />
 						</Field>
@@ -192,6 +211,7 @@ export function SettingsView() {
 							label="reddit_session"
 							hint="The reddit_session cookie, used together with token_v2."
 							error={loginTouched && !sessionCheck.ok ? sessionCheck.message : null}
+							status={mismatch ? { tone: 'warn', text: mismatch } : sessionExpiry}
 						>
 							<Input
 								type="password"
