@@ -12,6 +12,7 @@ import {
 import { ENDPOINTS } from '../../core/config';
 import { clearConfig, loadApiConfig, loadAuth, loadCacheConfig, loadFeedConfig, saveSettings } from '../../core/config-manager';
 import { loadDebugMode, saveDebugMode } from '../../shared/debug-mode';
+import { loadWidgetSource, normalizeWidgetSource, saveWidgetSource } from '../../shared/widget-source';
 import { clamp } from '../../shared/utils';
 import { LoginBenefits } from '../components/LoginBenefits';
 import { RedditLoginGuide } from '../components/RedditLoginGuide';
@@ -73,6 +74,7 @@ export function SettingsView() {
 	const [savedCustom, setSavedCustom] = useState(false);
 	const [guideOpen, setGuideOpen] = useState(false);
 	const [debugLogs, setDebugLogs] = useState(false);
+	const [widgetSource, setWidgetSource] = useState('');
 	const loginRef = useRef<HTMLDivElement>(null);
 	const location = useLocation();
 
@@ -85,6 +87,7 @@ export function SettingsView() {
 
 	useEffect(() => {
 		void loadDebugMode().then(setDebugLogs);
+		void loadWidgetSource().then(setWidgetSource);
 	}, []);
 
 	useEffect(() => {
@@ -148,6 +151,13 @@ export function SettingsView() {
 			limit: 25,
 			showMediaOnly,
 		};
+
+		// The widget reads its source from the saved settings; an unusable entry falls back to "hot" on the server.
+		if (widgetSource.trim() && !normalizeWidgetSource(widgetSource)) {
+			setToast('Widget source should be a feed like "hot" or a subreddit like "r/AskReddit".');
+			return;
+		}
+		await saveWidgetSource(normalizeWidgetSource(widgetSource));
 
 		// Sync link preview cache TTL with feed cache duration
 		await setPreviewCacheTtl(cacheDurationMs);
@@ -255,6 +265,18 @@ export function SettingsView() {
 			</div>
 
 			<div>
+				<SectionHeader title="Dashboard widget" />
+				<Card>
+					<SettingsGroup label="Glasses Dashboard">
+						<Field
+							label="Widget shows"
+							hint='Add the Reddit Feed widget to your Dashboard in the Even app. Type a feed (hot, best, top, rising, controversial, popular, all) or a subreddit like r/AskReddit. Leave empty for hot. It shows the top post and the next three.'
+						>
+							<Input placeholder="hot" value={widgetSource} onChange={(e) => setWidgetSource(e.target.value)} />
+						</Field>
+					</SettingsGroup>
+				</Card>
+
 				<SectionHeader title="Advanced" />
 				<Card>
 					<SettingsGroup label="Expert settings">
