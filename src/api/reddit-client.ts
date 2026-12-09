@@ -1,9 +1,9 @@
 /**
  * Reddit API Client
  *
- * With a saved login, calls oauth.reddit.com directly using a bearer token (it allows CORS);
- * the worker is only used to renew that token (see TokenManager). Without a login it falls
- * back to the worker's anonymous proxy.
+ * Calls oauth.reddit.com directly with a bearer token (it allows CORS). The worker only mints
+ * that token (see TokenManager): a logged-in one when a reddit_session is saved, otherwise a
+ * logged-out one, which Reddit refuses for a few listings such as New.
  */
 
 import { ApiConfig, FeedConfig, RedditClientInterface, RedditComment, RedditListing, RedditPost } from '../core/types';
@@ -38,7 +38,6 @@ export class RedditClient implements RedditClientInterface {
 		this.apiConfig = apiConfig;
 		this.tokens = new TokenManager({
 			getSession: () => this.auth.getConfig().session ?? '',
-			getSeedToken: () => this.auth.getConfig().tokenV2 ?? '',
 			getBaseUrl: () => this.apiConfig.baseUrl,
 			store: bridgeTokenStore,
 		});
@@ -46,51 +45,31 @@ export class RedditClient implements RedditClientInterface {
 
 	async initialize(): Promise<void> {
 		await this.auth.initialize();
+		// Fetch the access token while the rest of the app starts, so the first feed load is not held up by it.
+		this.tokens.warmUp();
 	}
 
 	// ========================================================================
 	// HTTP helpers
 	// ========================================================================
 
-	private proxyHeaders(): Record<string, string> {
-		// Use auth.buildHeaders() which properly constructs Cookie header
-		const headers = this.auth.buildHeaders({ Accept: 'application/json' });
-
-		// Also send X-Reddit-Token and X-Reddit-Session for the proxy to convert to Cookie
-		const config = this.auth.getConfig();
-		if (config.tokenV2) {
-			headers['X-Reddit-Token'] = config.tokenV2;
-			console.log('[RedditClient] Using token_v2 for auth');
-		} else {
-			console.log('[RedditClient] No token_v2, using public feed');
-		}
-		if (config.session) {
-			headers['X-Reddit-Session'] = config.session;
-			console.log('[RedditClient] Using reddit_session for auth');
-		}
-		if (config.userAgent) headers['X-Reddit-User-Agent'] = config.userAgent;
-
-		return headers;
-	}
-
 	private async get<T>(path: string, params: Record<string, string> = {}, isRetry = false): Promise<T> {
 		await this.rateLimiter.throttle();
 
-		const direct = this.auth.isAuthenticated();
+		const loggedIn = Boolean(this.auth.getConfig().session);
 		// oauth.reddit.com serves the same listings without the `.json` suffix.
-		const url = new URL(direct ? `${OAUTH_ORIGIN}${path.replace(/\.json$/, '')}` : `${this.baseUrl}${path}`);
+		const url = new URL(`${OAUTH_ORIGIN}${path.replace(/\.json$/, '')}`);
 		for (const [key, value] of Object.entries(params)) {
 			if (value !== undefined && value !== null) url.searchParams.set(key, value);
 		}
-		if (direct) url.searchParams.set('raw_json', '1');
+		url.searchParams.set('raw_json', '1');
 
-		console.log(`[RedditClient] GET ${url.toString()} (${direct ? 'oauth' : 'proxy'}, retry=${isRetry})`);
+		console.log(`[RedditClient] GET ${url.toString()} (${loggedIn ? 'logged in' : 'logged out'}, retry=${isRetry})`);
 
 		let response: Response;
 		try {
-			const headers = direct ? { Authorization: `Bearer ${await this.tokens.getToken()}`, Accept: 'application/json' } : this.proxyHeaders();
 			response = await fetch(url.toString(), {
-				headers,
+				headers: { Authorization: `Bearer ${await this.tokens.getToken()}`, Accept: 'application/json' },
 				signal: AbortSignal.timeout(30_000),
 			});
 		} catch (err) {
@@ -116,7 +95,7 @@ export class RedditClient implements RedditClientInterface {
 				throw new RedditRateLimitError(resetSeconds);
 			}
 
-			if (direct && response.status === 401 && !isRetry) {
+			if (response.status === 401 && !isRetry) {
 				// The token was rejected (expired early or revoked): mint a new one and try once more.
 				console.warn('[RedditClient] 401 from oauth, refreshing token and retrying once.');
 				await this.tokens.invalidate();
@@ -124,7 +103,11 @@ export class RedditClient implements RedditClientInterface {
 			}
 
 			if (response.status === 401 || response.status === 403) {
-				const err = new Error(`Authentication failed (${response.status}). Check Reddit tokens.`);
+				const err = new Error(
+					loggedIn
+						? `Reddit refused the request (${response.status}). Your login may be out of date: paste a fresh one in Settings.`
+						: `Reddit only shows this to logged-in users (${response.status}). Add your Reddit login in Settings.`,
+				);
 				console.error('[RedditClient] Auth error response:', responseClone);
 				throw err;
 			}
@@ -136,11 +119,6 @@ export class RedditClient implements RedditClientInterface {
 		}
 
 		return response.json() as T;
-	}
-
-	private get baseUrl(): string {
-		const base = this.apiConfig.baseUrl.endsWith('/') ? this.apiConfig.baseUrl.slice(0, -1) : this.apiConfig.baseUrl;
-		return `${base}/api/reddit`;
 	}
 
 	// ========================================================================

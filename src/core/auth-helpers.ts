@@ -1,13 +1,13 @@
 /**
- * Pure helpers for the Reddit login (token_v2 + reddit_session cookies).
+ * Pure helpers for the Reddit login (the reddit_session cookie).
  * Kept free of IO so the setup guide, the settings form and the glasses copy can share them.
  */
 
 import type { AuthConfig } from './types';
 
-/** True when the user saved both cookies, i.e. they are NOT on the shared connection. */
+/** True when the user saved a reddit_session, i.e. they are logged in rather than browsing logged out. */
 export function hasCustomAuth(auth: Partial<AuthConfig> | null | undefined): boolean {
-	return Boolean(auth?.tokenV2?.trim() && auth?.session?.trim());
+	return Boolean(auth?.session?.trim());
 }
 
 /**
@@ -27,16 +27,6 @@ export function normalizeCookieValue(raw: string, cookieName?: string): string {
 
 export type CookieCheck = { ok: true } | { ok: false; message: string };
 
-/** token_v2 is a long JWT that starts with "eyJ". */
-export function checkTokenV2(value: string): CookieCheck {
-	if (!value) return { ok: false, message: 'Paste the value of the token_v2 cookie.' };
-	if (/\s/.test(value)) return { ok: false, message: 'That has spaces in it. Copy only the Value column.' };
-	if (!value.startsWith('eyJ') || value.length < 100) {
-		return { ok: false, message: 'token_v2 should be a long text starting with "eyJ". Re-copy it from the Value column.' };
-	}
-	return { ok: true };
-}
-
 /** reddit_session is also a long token; we only check it is not obviously wrong. */
 export function checkSession(value: string): CookieCheck {
 	if (!value) return { ok: false, message: 'Paste the value of the reddit_session cookie.' };
@@ -49,8 +39,8 @@ export function checkSession(value: string): CookieCheck {
 export function rateLimitMessage(retryInSeconds: number, customAuth: boolean): string {
 	if (customAuth) return `Rate limited. Retrying in ${retryInSeconds}s...`;
 	return [
-		'The shared Reddit connection is busy.',
-		'Add your own Reddit login in the phone app (Settings) for a reliable, personal feed.',
+		'Reddit is limiting logged-out browsing.',
+		'Add your Reddit login in the phone app (Settings) for a higher limit.',
 		`Retrying in ${retryInSeconds}s...`,
 	].join('\n');
 }
@@ -87,7 +77,6 @@ export function formatDuration(ms: number): string {
 	return `${Math.round(hours / 24)} days`;
 }
 
-export type LoginKind = 'token_v2' | 'reddit_session';
 export interface LoginExpiry {
 	tone: 'ok' | 'warn' | 'error';
 	text: string;
@@ -96,20 +85,13 @@ export interface LoginExpiry {
 const SESSION_WARN_MS = 7 * 24 * 3_600_000;
 
 /**
- * Plain-language state of a pasted cookie, or null when it is not a readable JWT.
- * token_v2 normally expires within a day and renews by itself, so an old one is only a warning;
- * an expired reddit_session cannot renew anything and is an error.
+ * Plain-language state of the pasted reddit_session, or null when it is not a readable JWT.
+ * An expired session cannot renew anything, so it is an error; one close to expiry is a warning.
  */
-export function describeLoginExpiry(kind: LoginKind, jwt: string, now: number = Date.now()): LoginExpiry | null {
+export function describeLoginExpiry(jwt: string, now: number = Date.now()): LoginExpiry | null {
 	const exp = jwtExpiryMs(jwt);
 	if (exp === null) return null;
 	const left = exp - now;
-
-	if (kind === 'token_v2') {
-		return left <= 0
-			? { tone: 'warn', text: `Expired ${formatDuration(left)} ago. That is normal: token_v2 only lasts about a day and renews itself while reddit_session is valid.` }
-			: { tone: 'ok', text: `Valid for another ${formatDuration(left)}. It renews itself after that.` };
-	}
 
 	if (left <= 0) {
 		return { tone: 'error', text: `Expired ${formatDuration(left)} ago, so it cannot sign you in. Log in to Reddit again and copy a fresh reddit_session.` };
@@ -121,12 +103,7 @@ export function describeLoginExpiry(kind: LoginKind, jwt: string, now: number = 
 	return { tone: 'ok', text: `Valid until ${date}.` };
 }
 
-/** Warns when token_v2 and reddit_session were copied from two different Reddit accounts. */
-export function accountMismatch(tokenV2: string, session: string): string | null {
-	const tokenAccount = decodeJwtPayload(tokenV2)?.aid;
-	const sessionAccount = decodeJwtPayload(session)?.sub;
-	if (typeof tokenAccount !== 'string' || typeof sessionAccount !== 'string') return null;
-	return tokenAccount === sessionAccount
-		? null
-		: 'token_v2 and reddit_session come from different Reddit accounts. Copy both while logged in to the same one.';
+/** True when an error message tells the user to (re)do their Reddit login, so the UI can offer a shortcut to Settings. */
+export function needsLoginSetup(message: string | null | undefined): boolean {
+	return Boolean(message && /logged-in users|reddit_session|login may be out of date/i.test(message));
 }
