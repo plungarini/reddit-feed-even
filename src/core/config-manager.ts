@@ -5,6 +5,7 @@
  * Single source of truth for the API base URL (config.api.baseUrl).
  */
 
+import { describeLoginExpiry } from './auth-helpers';
 import { DEFAULT_CONFIG, mergeConfig } from './config';
 import type { AppConfig, AuthConfig, FeedConfig } from './types';
 import { getStoredItem, removeStoredItem, setStoredItem } from '../shared/storage';
@@ -34,6 +35,8 @@ export async function loadConfig(): Promise<AppConfig> {
 	console.log('[ConfigManager] Merged API base URL:', config.api.baseUrl);
 	console.log('[ConfigManager] Auth token present:', !!config.auth.tokenV2);
 	console.log('[ConfigManager] Auth session present:', !!config.auth.session);
+	if (config.auth.tokenV2) console.log('[ConfigManager] token_v2:', describeLoginExpiry('token_v2', config.auth.tokenV2)?.text ?? 'expiry unknown');
+	if (config.auth.session) console.log('[ConfigManager] reddit_session:', describeLoginExpiry('reddit_session', config.auth.session)?.text ?? 'expiry unknown');
 
 	return config;
 }
