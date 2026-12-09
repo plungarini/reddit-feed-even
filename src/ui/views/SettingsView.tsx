@@ -13,6 +13,7 @@ import {
 } from '../../core/auth-helpers';
 import { ENDPOINTS } from '../../core/config';
 import { clearConfig, loadApiConfig, loadAuth, loadCacheConfig, loadFeedConfig, saveSettings } from '../../core/config-manager';
+import { loadDebugMode, saveDebugMode } from '../../shared/debug-mode';
 import { clamp } from '../../shared/utils';
 import { LoginBenefits } from '../components/LoginBenefits';
 import { RedditLoginGuide } from '../components/RedditLoginGuide';
@@ -74,6 +75,7 @@ export function SettingsView() {
 	const [userAgent, setUserAgent] = useState('reddit-feed-even/1.0');
 	const [savedCustom, setSavedCustom] = useState(false);
 	const [guideOpen, setGuideOpen] = useState(false);
+	const [debugLogs, setDebugLogs] = useState(false);
 	const loginRef = useRef<HTMLDivElement>(null);
 	const location = useLocation();
 
@@ -83,6 +85,10 @@ export function SettingsView() {
 		setGuideOpen(true);
 		loginRef.current?.scrollIntoView({ block: 'start' });
 	}, [location.state]);
+
+	useEffect(() => {
+		void loadDebugMode().then(setDebugLogs);
+	}, []);
 
 	useEffect(() => {
 		void (async () => {
@@ -276,6 +282,15 @@ export function SettingsView() {
 								placeholder="https://reddit-feed-even.plungarini.workers.dev"
 								value={proxyUrl}
 								onChange={(e) => setProxyUrl(e.target.value)}
+							/>
+						</Field>
+						<Field label="Debug logs" hint="Adds a Logs tab with the app's activity, for troubleshooting. Your Reddit login is never written to it.">
+							<Toggle
+								checked={debugLogs}
+								onChange={(on: boolean) => {
+									setDebugLogs(on);
+									void saveDebugMode(on);
+								}}
 							/>
 						</Field>
 						<Field label="User Agent" hint="User agent for Reddit API calls.">

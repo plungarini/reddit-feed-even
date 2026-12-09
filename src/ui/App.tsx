@@ -3,6 +3,7 @@ import { IcMenuHealt } from 'even-toolkit/web/icons/svg-icons';
 import React from 'react';
 import { Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { HomeView } from './views/HomeView';
+import { useDebugMode } from './useDebugMode';
 import { LogsView } from './views/LogsView';
 import { SettingsView } from './views/SettingsView';
 import { StatusView } from './views/StatusView';
@@ -31,18 +32,15 @@ interface TabDef {
 	IconActive: SvgIcon;
 }
 
-const TABS: TabDef[] = [
-	{ id: '/', label: 'Home', Icon: IcHome, IconActive: IcHomeActive },
-	{ id: '/status', label: 'Status', Icon: IcMenuHealt, IconActive: IcMenuHealt },
-	// Debug logs are for development builds only.
-	...(import.meta.env.DEV ? [{ id: '/logs', label: 'Logs', Icon: IcChecklist, IconActive: IcChecklist }] : []),
-	{ id: '/settings', label: 'Settings', Icon: IcGear, IconActive: IcGearActive },
-];
+const HOME_TAB: TabDef = { id: '/', label: 'Home', Icon: IcHome, IconActive: IcHomeActive };
+const STATUS_TAB: TabDef = { id: '/status', label: 'Status', Icon: IcMenuHealt, IconActive: IcMenuHealt };
+const LOGS_TAB: TabDef = { id: '/logs', label: 'Logs', Icon: IcChecklist, IconActive: IcChecklist };
+const SETTINGS_TAB: TabDef = { id: '/settings', label: 'Settings', Icon: IcGear, IconActive: IcGearActive };
 
-function BottomNav({ activeId, onNavigate }: { activeId: string; onNavigate: (id: string) => void }) {
+function BottomNav({ tabs, activeId, onNavigate }: { tabs: TabDef[]; activeId: string; onNavigate: (id: string) => void }) {
 	return (
 		<nav className="flex items-center border-t border-borde pb-8 pt-4 bg-surface">
-			{TABS.map((tab) => {
+			{tabs.map((tab) => {
 				const isActive = activeId === tab.id;
 				const TabIcon = isActive ? tab.IconActive : tab.Icon;
 				return (
@@ -67,11 +65,14 @@ function Layout() {
 	const location = useLocation();
 	const navigate = useNavigate();
 	const title = PAGE_TITLES[location.pathname] ?? 'Reddit G2';
+	// The Logs tab is hidden unless debug logs are switched on in Settings (always on in dev builds).
+	const debug = useDebugMode();
+	const tabs = debug ? [HOME_TAB, STATUS_TAB, LOGS_TAB, SETTINGS_TAB] : [HOME_TAB, STATUS_TAB, SETTINGS_TAB];
 
 	return (
 		<AppShell
 			header={<NavHeader title={title} />}
-			footer={<BottomNav activeId={location.pathname} onNavigate={(id) => navigate(id, { replace: true })} />}
+			footer={<BottomNav tabs={tabs} activeId={location.pathname} onNavigate={(id) => navigate(id, { replace: true })} />}
 			className="max-w-md mx-auto"
 		>
 			<Outlet />
@@ -86,7 +87,7 @@ export default function App() {
 				<Route index element={<HomeView />} />
 				<Route path="status" element={<StatusView />} />
 				<Route path="settings" element={<SettingsView />} />
-				{import.meta.env.DEV && <Route path="logs" element={<LogsView />} />}
+				<Route path="logs" element={<LogsView />} />
 			</Route>
 		</Routes>
 	);
