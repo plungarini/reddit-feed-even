@@ -1,0 +1,21 @@
+{
+	"card": {
+		"containerTotalNum": 3,
+		"textObject": [
+			{ "containerID": 1, "containerName": "header", "xPosition": 16, "yPosition": 12, "width": 320, "height": 28, "content": "" },
+			{ "containerID": 2, "containerName": "title", "xPosition": 16, "yPosition": 44, "width": 320, "height": 168, "content": "" },
+			{ "containerID": 3, "containerName": "meta", "xPosition": 16, "yPosition": 224, "width": 320, "height": 52, "content": "" }
+		],
+		"imageObject": []
+	},
+	"expanded": {
+		"containerTotalNum": 4,
+		"textObject": [
+			{ "containerID": 1, "containerName": "header", "xPosition": 24, "yPosition": 12, "width": 528, "height": 28, "content": "" },
+			{ "containerID": 2, "containerName": "title", "xPosition": 24, "yPosition": 44, "width": 528, "height": 84, "content": "" },
+			{ "containerID": 3, "containerName": "meta", "xPosition": 24, "yPosition": 132, "width": 528, "height": 28, "content": "" },
+			{ "containerID": 4, "containerName": "more", "xPosition": 24, "yPosition": 172, "width": 528, "height": 104, "content": "" }
+		],
+		"imageObject": []
+	}
+}
