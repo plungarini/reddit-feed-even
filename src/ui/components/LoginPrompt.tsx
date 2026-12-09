@@ -22,8 +22,8 @@ function writeDismissed(): void {
 }
 
 /**
- * Shown on Home while the app runs on the shared connection. Turns into a stronger,
- * non-dismissible notice when Reddit is rate limiting that shared connection.
+ * Shown on Home while the app browses logged out. Turns into a stronger,
+ * non-dismissible notice when Reddit is rate limiting logged-out browsing.
  */
 export function LoginPrompt({ customAuth, rateLimited }: { customAuth: boolean; rateLimited: boolean }) {
 	const navigate = useNavigate();
@@ -39,7 +39,7 @@ export function LoginPrompt({ customAuth, rateLimited }: { customAuth: boolean; 
 			<Card padding="default" className={`flex flex-col gap-3 ${rateLimited ? 'bg-negative-alpha' : ''}`}>
 				<div className="flex flex-col gap-1">
 					<p className="text-detail uppercase tracking-wide text-text-dim">
-						{rateLimited ? 'Reddit is limiting the shared connection' : 'Make it yours'}
+						{rateLimited ? 'Reddit is limiting logged-out browsing' : 'Make it yours'}
 					</p>
 					<p className="text-normal-title text-text">
 						{rateLimited ? 'Add your own Reddit login to keep reading' : 'Connect your own Reddit account'}
@@ -47,8 +47,8 @@ export function LoginPrompt({ customAuth, rateLimited }: { customAuth: boolean; 
 				</div>
 				{rateLimited ? (
 					<p className="text-normal-body text-text-dim">
-						Everyone without a personal login shares one connection, and Reddit slows it down when it gets busy. Your
-						own login is not shared, so it is far more reliable.
+						Reddit limits requests that carry no login. Your own login has its own, higher allowance and unlocks the
+						New feed.
 					</p>
 				) : (
 					<LoginBenefits />

@@ -8,7 +8,7 @@ A full-featured Reddit client for the [Even Realities Glasses](https://www.evenr
 
 ## What it does
 
-Reddit Feed brings the front page of the internet to your G2 glasses. It fetches live Reddit posts through a lightweight Cloudflare Worker proxy, renders them in crisp 4-bit greyscale containers, and lets you navigate entirely with the glasses' touch gestures. A companion mobile UI (React) runs in the WebView for settings, auth configuration, and a rich post preview.
+Reddit Feed brings the front page of the internet to your G2 glasses. It fetches live Reddit posts straight from Reddit's API (a small Cloudflare Worker only renews the login token), renders them in crisp 4-bit greyscale containers, and lets you navigate entirely with the glasses' touch gestures. A companion mobile UI (React) runs in the WebView for settings, login setup, and a rich post preview.
 
 ## Key Features
 
@@ -16,11 +16,11 @@ Reddit Feed brings the front page of the internet to your G2 glasses. It fetches
 - **Paginated Browsing** – 4 posts per page; smooth highlight navigation with automatic prefetching
 - **Post Detail View** – Read full titles, self-text, and live link previews fetched in the background
 - **Comments** – Top-level comment threads with pagination and score-sorted ordering
-- **Authenticated or Anonymous** – Optional cookie-based auth (`token_v2` + `reddit_session`) for subscribed feeds
+- **Logged in or logged out** – Works without a login on public feeds; an optional login (the `reddit_session` cookie) unlocks New and your personal Best feed
 - **Smart Rate-Limiting** – Retry countdowns and request throttling to stay within Reddit API limits
 - **In-Memory Caching** – Configurable TTL cache for posts and link previews to reduce API churn
 - **Double-Scroll Gestures** – Scroll twice within 2 s at page boundaries to advance/load more content
-- **Companion Mobile UI** – React + Tailwind settings panel for auth, feed preferences, proxy URL, and debug logs
+- **Companion Mobile UI** – React + Tailwind settings panel for your login, feed preferences, worker URL, and debug logs
 
 ## How it works / User flow
 
@@ -33,13 +33,11 @@ Reddit Feed brings the front page of the internet to your G2 glasses. It fetches
 
 ### Your own Reddit login
 
-Without a login the app uses a connection shared by every user, which Reddit can rate limit ("too many requests"). Settings > *Your Reddit login* has a step-by-step guide (Chrome/Edge, Firefox, Safari) for copying your `token_v2` and `reddit_session` cookies; the phone Home screen and the glasses suggest it whenever the shared connection is limited. A personal login is more reliable and unlocks your own personalised Best feed.
+Without a login the app reads Reddit with a logged-out token, which covers hot, best, top, rising, controversial, r/popular and r/all but not **New** (Reddit refuses that to logged-out users). Settings > *Your Reddit login* has a step-by-step guide (Chrome/Edge, Firefox, Safari) for copying your `reddit_session` cookie. A personal login unlocks New and your personalised Best feed.
 
-### Worker cache and health check
+### Worker
 
-The Cloudflare worker shares one Reddit fetch between all users who have no personal login: public listings (hot, new, r/popular, comments...) are cached for 3 minutes, and only real JSON `200` answers are stored (blocks, `403`/`429` and HTML are never cached). When Reddit later refuses, the last good copy is served for up to 6 hours (`x-cache: STALE`). Requests that carry personal cookies always bypass the cache. Bind a KV namespace named `FEED_CACHE` (see `wrangler.toml`) to share copies across isolates.
-
-`GET /api/health/upstream` probes Reddit once a minute and reports `ok`, `blocked`, `rate_limited` or `error`, the worker's Cloudflare location, and the cache settings (HTTP 503 when Reddit is not answering).
+The app calls `oauth.reddit.com` straight from the phone. The Cloudflare worker only (1) mints tokens for it, `POST /api/token`: logged-in when an `X-Reddit-Session` header is sent, logged-out otherwise; (2) builds link previews, `/api/preview`; and (3) answers health checks. `GET /api/health/upstream` mints a logged-out token, reads one listing with it, and reports `ok`, `blocked`, `rate_limited` or `error` (HTTP 503 when Reddit is not answering).
 
 ## Tech Stack
 
@@ -57,7 +55,7 @@ The Cloudflare worker shares one Reddit fetch between all users who have no pers
 # Install dependencies
 npm install
 
-# Start dev server + QR code + local proxy
+# Start dev server + QR code + local worker
 npm run dev
 
 # Test in the browser simulator
@@ -74,7 +72,7 @@ npm run pack
 
 1. Log in to [reddit.com](https://www.reddit.com) in a browser.
 2. Open DevTools → **Application** → **Cookies**.
-3. Copy `token_v2` and `reddit_session`.
+3. Copy the `reddit_session` value.
 4. Open the app's **Settings** tab in the WebView and paste the values.
 
 ## Why it exists

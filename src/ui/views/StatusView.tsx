@@ -27,7 +27,7 @@ export function StatusView() {
 						{
 							label: 'Auth',
 							value: state.customAuth ? '✓' : '—',
-							detail: state.customAuth ? 'Your login' : 'Shared connection',
+							detail: state.customAuth ? 'Your login' : 'Logged out',
 						},
 					]}
 				/>
