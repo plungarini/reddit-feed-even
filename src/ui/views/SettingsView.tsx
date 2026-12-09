@@ -258,7 +258,7 @@ export function SettingsView() {
 				<SectionHeader title="Advanced" />
 				<Card>
 					<SettingsGroup label="Expert settings">
-						<Field label="Worker URL" hint="The server that renews your Reddit login token and builds link previews. Leave the default unless you run your own (e.g., http://192.168.1.100:3001).">
+						<Field label="Worker URL" hint="The server that gets your access token and builds link previews. Leave the default unless you run your own. A custom address may be blocked in the store build, which only lists the default server.">
 							<Input
 								type="url"
 								placeholder="https://reddit-feed-even.plungarini.workers.dev"
