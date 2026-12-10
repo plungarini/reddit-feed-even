@@ -67,11 +67,11 @@ export function jwtExpiryMs(jwt: string): number | null {
 	return typeof exp === 'number' && Number.isFinite(exp) ? Math.round(exp * 1000) : null;
 }
 
-/** Whose token this is, from the `sub` claim: "loid" is logged out, "t2_..." is an account. */
+/** Whose token this is, from the `sub` claim: "loid" is logged out, "user" or "t2_..." is an account. */
 export function jwtTokenKind(jwt: string): 'logged-in' | 'logged-out' | 'unknown' {
 	const sub = decodeJwtPayload(jwt)?.sub;
 	if (sub === 'loid') return 'logged-out';
-	return typeof sub === 'string' && sub.startsWith('t2_') ? 'logged-in' : 'unknown';
+	return typeof sub === 'string' && (sub === 'user' || sub.startsWith('t2_')) ? 'logged-in' : 'unknown';
 }
 
 /** "5 min", "7 hours", "12 days": a rough, readable size of a time span. */

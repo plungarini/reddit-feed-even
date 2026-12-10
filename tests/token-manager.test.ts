@@ -171,6 +171,7 @@ describe('token kind log', () => {
 	it('classifies by sub and never throws', () => {
 		expect(jwtTokenKind(withSub('loid'))).toBe('logged-out');
 		expect(jwtTokenKind(withSub('t2_abc'))).toBe('logged-in');
+		expect(jwtTokenKind(withSub('user'))).toBe('logged-in');
 		expect(jwtTokenKind('a.%%%.c')).toBe('unknown');
 		expect(jwtTokenKind('')).toBe('unknown');
 	});
