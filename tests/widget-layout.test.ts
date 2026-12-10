@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HINT_TEXT_COLOR, HINT_Y } from '../src/shared/widget-message-layout';
+import { buildWidgetFixture } from '../server/features/widget-fixture';
 import { CANVAS_H, CONTAINER_NAMES, CONTAINER_TOPS, EXPERIMENTAL_ROW_STYLE, LINE_H, WIDGET_LAYOUT } from '../server/features/widget-layout';
 
 const read = (name: string) => JSON.parse(readFileSync(new URL(`../public/widget/${name}`, import.meta.url), 'utf8'));
@@ -78,5 +79,23 @@ describe('public/widget/layout.json', () => {
 		expect(manifest.defaultData.response.hintWide).toBe(manifest.defaultData.response.hint);
 		for (const value of Object.values(manifest.defaultData.response) as string[]) expect(new TextEncoder().encode(value).length).toBeLessThanOrEqual(32);
 		expect(JSON.stringify(manifest)).not.toMatch(/footer/i);
+	});
+});
+
+describe('public/widget/fixture.json', () => {
+	const manifest = read('manifest.json');
+	const fixture = read('fixture.json');
+
+	it('is the generated sample (run `npm run widget:layout`)', () => {
+		expect(fixture).toEqual(buildWidgetFixture(manifest.defaultData.config));
+	});
+
+	it('has the shape of defaultData, shows four posts in both views and stays within the live byte budget', () => {
+		expect(fixture.config).toEqual(manifest.defaultData.config);
+		expect(Object.keys(fixture.response).sort()).toEqual(Object.keys(manifest.defaultData.response).sort());
+		const values = Object.entries(fixture.response) as Array<[string, string]>;
+		for (const wide of [false, true]) expect(values.filter(([k]) => k.endsWith('Wide') === wide).flatMap(([, v]) => v.match(/ > /g) ?? [])).toHaveLength(4);
+		for (const [, value] of values) expect(new TextEncoder().encode(value).length).toBeLessThanOrEqual(512);
+		expect(JSON.stringify(fixture)).not.toMatch(/Loading|\.\.\.|\bu\//);
 	});
 });
