@@ -14,6 +14,7 @@ import {
 	parseWidgetDetails,
 	parseWidgetHideNsfw,
 	parseWidgetPosts,
+	postsFor,
 	parseWidgetStyle,
 	saveWidgetSettings,
 	serializeWidgetDetails,
@@ -63,7 +64,8 @@ describe('parsing', () => {
 		expect(parseWidgetStyle('compact')).toBe('compact');
 		expect(parseWidgetStyle('weird')).toBe(WIDGET_DEFAULTS.style);
 		expect(parseWidgetPosts('2')).toBe(2);
-		expect(parseWidgetPosts('9')).toBe(4);
+		expect(parseWidgetPosts('9')).toBe(6);
+		expect([postsFor('compact', 6), postsFor('detailed', 6), postsFor('detailed', 2)]).toEqual([6, 4, 2]);
 		expect(parseWidgetPosts('0')).toBe(1);
 		expect(parseWidgetPosts('')).toBe(WIDGET_DEFAULTS.posts);
 		expect(WIDGET_DEFAULTS.posts).toBe(4);

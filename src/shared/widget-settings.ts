@@ -1,5 +1,6 @@
 import { getStoredItem, setStoredItem } from './storage';
 import { DEFAULT_REGION, normalizeRegion } from './regions';
+import { WIDGET_MAX_POSTS } from './widget-place';
 import { normalizeWidgetSource } from './widget-source';
 
 /**
@@ -31,7 +32,10 @@ export const WIDGET_DETAIL_LABELS: Record<WidgetDetail, string> = {
 };
 
 export const MIN_WIDGET_POSTS = 1;
-export const MAX_WIDGET_POSTS = 4;
+/** The most any style offers; the stored value goes up to this, and each style shows at most its own (see postsFor). */
+export const MAX_WIDGET_POSTS = Math.max(...Object.values(WIDGET_MAX_POSTS));
+/** The post count a style shows for the stored value: what the settings highlight is what the widget draws. */
+export const postsFor = (style: WidgetStyle, posts: number): number => Math.min(posts, WIDGET_MAX_POSTS[style]);
 
 export interface WidgetSettings {
 	source: string;
