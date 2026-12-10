@@ -1,6 +1,6 @@
 {
 	"author": "Pietro Lungarini",
-	"description": "A full-featured Reddit Feed for Even Realities smart glasses. Browse feeds, read comments, with or without a Reddit login.",
+	"description": "A full-featured Reddit Feed for Even Realities smart glasses. Browse feeds and read posts, with or without a Reddit login.",
 	"edition": "202601",
 	"entrypoint": "index.html",
 	"min_sdk_version": "0.0.16",
@@ -8,7 +8,7 @@
 	"package_id": "com.plungarini.redditfeed",
 	"permissions": [
 		{
-			"desc": "Reads Reddit feeds and comments directly from Reddit, and uses this app's server to renew your login and build link previews.",
+			"desc": "Reads Reddit feeds directly from Reddit, and uses this app's server to renew your login and build link previews.",
 			"name": "network",
 			"whitelist": ["https://oauth.reddit.com", "https://reddit-feed-even.plungarini.workers.dev"]
 		}
