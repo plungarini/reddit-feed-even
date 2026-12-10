@@ -1,6 +1,6 @@
 {
 	"card": {
-		"containerTotalNum": 9,
+		"containerTotalNum": 8,
 		"textObject": [
 			{
 				"containerID": 1,
@@ -92,19 +92,10 @@
 				"content": ""
 			}
 		],
-		"imageObject": [
-			{
-				"containerID": 9,
-				"containerName": "logo",
-				"xPosition": 143,
-				"yPosition": 85,
-				"width": 66,
-				"height": 60
-			}
-		]
+		"imageObject": []
 	},
 	"expanded": {
-		"containerTotalNum": 9,
+		"containerTotalNum": 8,
 		"textObject": [
 			{
 				"containerID": 1,
@@ -196,15 +187,6 @@
 				"content": ""
 			}
 		],
-		"imageObject": [
-			{
-				"containerID": 9,
-				"containerName": "logo",
-				"xPosition": 255,
-				"yPosition": 85,
-				"width": 66,
-				"height": 60
-			}
-		]
+		"imageObject": []
 	}
 }
