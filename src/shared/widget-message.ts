@@ -1,10 +1,10 @@
-import { HINT_BLANKS, HINT_W, MESSAGE_VIEWS, TITLE_BLANKS, TITLE_CONTAINER, type MessageView } from './widget-logo';
-import { CONTAINER_NAMES, g2TextPx, type ViewContent } from './widget-preview';
+import { HINT_BLANKS, HINT_W, MESSAGE_VIEWS, TITLE_BLANKS, TITLE_CONTAINER, type MessageView } from './widget-message-layout';
+import { CONTAINER_NAMES, g2TextPx } from './widget-preview';
 
 /**
- * The widget's message screens, shown instead of posts when there is nothing to list: the app logo, a centred title (what
- * happened) and a dimmer hint line (what to do). Used by the server (widget-core.ts) and by the Settings preview, so both
- * draw the same text. Every title fits the card (336 px) and every hint its 272 px container on one line.
+ * The widget's message screens, shown instead of posts when there is nothing to list: a centred title (what
+ * happened) and a dimmer hint line (what to do). Used by the server (widget-core.ts); the Settings
+ * preview only shows posts. Every title fits the card (336 px) and every hint its 272 px container on one line.
  */
 
 export type MessageId = 'login' | 'notFound' | 'noAccess' | 'loginFailed' | 'loginExpired' | 'nsfwHidden' | 'empty' | 'unavailable';
@@ -49,7 +49,7 @@ export interface MessageViewText {
 	hint: string;
 }
 
-/** One view of a message: the title in post3 after five blank lines, the hint in the hint container after two. */
+/** One view of a message: the title in post2 after four blank lines, the hint in the hint container after one. */
 export function messageViewText(message: Message, view: MessageView): MessageViewText {
 	const containers = CONTAINER_NAMES.map((_, i) => (i === TITLE_CONTAINER ? blankLines(TITLE_BLANKS) + centred(message.title, MESSAGE_VIEWS[view].w) : ''));
 	return { containers, hint: blankLines(HINT_BLANKS) + centred(message.hint, HINT_W) };
@@ -58,16 +58,4 @@ export function messageViewText(message: Message, view: MessageView): MessageVie
 /** The loading placeholder: one centred line in the hint container (no blank lines, so it fits 32 bytes). */
 export function loadingViewText(): MessageViewText {
 	return { containers: CONTAINER_NAMES.map(() => ''), hint: centred(LOADING_TEXT, HINT_W) };
-}
-
-/** What the Settings preview can show besides posts. */
-export type PreviewScreen = MessageId | 'loading';
-
-/** Both views of a message screen (or the loading placeholder) in the preview's model. The loading placeholder has no logo. */
-export function messagePreview(screen: PreviewScreen): Record<MessageView, ViewContent> {
-	const one = (view: MessageView): ViewContent => {
-		if (screen === 'loading') return { ...loadingViewText(), logo: false };
-		return { ...messageViewText(WIDGET_MESSAGES[screen], view), logo: true };
-	};
-	return { card: one('card'), expanded: one('expanded') };
 }

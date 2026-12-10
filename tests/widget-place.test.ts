@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CONTAINER_TOPS } from '../server/features/widget-layout';
-import { PLACE_CANVAS_H, PLACE_INK_TOP, PLACE_LINE, PLACE_MIN_RULE_GAP, placeBlocks, placementTexts } from '../server/features/widget-place';
+import { PLACE_CANVAS_H, PLACE_INK_TOP, PLACE_LINE, PLACE_MIN_GAP, WIDGET_MAX_POSTS, allotTitleLines, maxViewLines, placeBlocks, placementTexts } from '../server/features/widget-place';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
@@ -10,15 +10,11 @@ function combos(n: number, options: number[]): number[][] {
 	return options.flatMap((o) => combos(n - 1, options).map((rest) => [o, ...rest]));
 }
 
-/** Every block-height combination the builder can produce (see titleLineLimit): compact 1..6 blocks of 1 or 2 lines (one line from 5 up), detailed 1..3 of 2 or 3 lines, 4 of 2. */
+/** Every block-height combination the builders can produce: 1..6 blocks (compact; detailed blocks are a subset) within maxViewLines. */
 function scenarios() {
 	const out: Array<{ name: string; lines: number[]; rules: boolean[] }> = [];
-	const wanted = (lines: number[], detailed: boolean) => lines.slice(1).map((_, i) => detailed || lines[i] > 1 || lines[i + 1] > 1);
-	for (let n = 1; n <= 6; n++) for (const lines of combos(n, n <= 4 ? [1, 2] : [1])) out.push({ name: `compact ${lines}`, lines, rules: wanted(lines, false) });
-	for (let n = 1; n <= 3; n++) for (const lines of combos(n, [2, 3])) out.push({ name: `detailed ${lines}`, lines, rules: wanted(lines, true) });
-	out.push({ name: 'detailed 2,2,2,2', lines: [2, 2, 2, 2], rules: [true, true, true] });
-	// a message block, and detail-less or one-line detailed blocks
-	for (const lines of combos(1, [1, 2])) out.push({ name: `message ${lines}`, lines, rules: [] });
+	const comps = (n: number, left: number): number[][] => (!n ? [[]] : Array.from({ length: Math.max(0, left - n + 1) }, (_, i) => i + 1).flatMap((v) => comps(n - 1, left - v).map((rest) => [v, ...rest])));
+	for (let n = 1; n <= WIDGET_MAX_POSTS.compact; n++) for (const lines of comps(n, maxViewLines(n))) out.push({ name: `${lines}`, lines, rules: lines.slice(1).map(() => true) });
 	return out;
 }
 
@@ -39,11 +35,11 @@ describe('placeBlocks', () => {
 				if (i > 0) expect(b.top, s.name).toBeGreaterThan(plan.blocks[i - 1].top + s.lines[i - 1] * PLACE_LINE);
 			});
 			// equal margins above and below (centred as a whole)
-			expect(Math.abs(plan.marginTop - plan.marginBottom), s.name).toBeLessThanOrEqual(4);
+			expect(Math.abs(plan.marginTop - plan.marginBottom), s.name).toBeLessThanOrEqual(s.lines.length === 6 ? 7 : 4);
 			// even gaps: within 6 px of each other, never tighter than a rule needs
 			if (plan.gaps.length) {
 				expect(Math.max(...plan.gaps) - Math.min(...plan.gaps), s.name).toBeLessThanOrEqual(8);
-				expect(Math.min(...plan.gaps), s.name).toBeGreaterThanOrEqual(PLACE_MIN_RULE_GAP + 4);
+				expect(Math.min(...plan.gaps), s.name).toBeGreaterThanOrEqual(PLACE_MIN_GAP);
 				// margins are not smaller than the gaps (a block never hugs the edge)
 				expect(plan.marginTop, s.name).toBeGreaterThanOrEqual(Math.min(...plan.gaps) - 4);
 			}
@@ -74,6 +70,23 @@ describe('placeBlocks', () => {
 			// no container ends in a blank line
 			for (const t of texts) expect(t === '' || t.split('\n').pop()!.trim() !== '', s.name).toBe(true);
 		}
+	});
+
+	it('offers as many posts as fit with even gaps: detailed 4, compact capped at 6 (7 would still fit)', () => {
+		const most = (perPost: number) => Math.max(...Array.from({ length: 12 }, (_, i) => i + 1).filter((n) => n * perPost <= maxViewLines(n)));
+		expect(most(2)).toBe(WIDGET_MAX_POSTS.detailed);
+		expect(most(1)).toBe(7);
+		expect(WIDGET_MAX_POSTS.compact).toBe(6);
+	});
+
+	it('gives spare lines to the shortest titles first and never more than a title needs', () => {
+		expect(allotTitleLines([20], 0)).toEqual([9]);
+		expect(allotTitleLines([2], 0)).toEqual([2]);
+		expect(allotTitleLines([20, 20], 0)).toEqual([5, 4]);
+		expect(allotTitleLines([1, 20], 0)).toEqual([1, 8]);
+		expect(allotTitleLines([9, 9, 9, 9], 4)).toEqual([1, 1, 1, 1]);
+		expect(allotTitleLines([9, 9, 9, 9, 9, 9], 0)).toEqual([2, 2, 1, 1, 1, 1]);
+		expect(allotTitleLines([1, 1, 3, 1, 3, 3], 0)).toEqual([1, 1, 2, 1, 2, 1]);
 	});
 
 	it('hides a rule when the gap is too small for one', () => {

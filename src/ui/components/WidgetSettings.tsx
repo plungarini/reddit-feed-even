@@ -2,11 +2,11 @@ import { Badge, Button, Card, Input, SectionHeader, SegmentedControl, Select, Se
 import { useEffect, useRef, useState } from 'react';
 import { REGIONS } from '../../shared/regions';
 import { getStoredItem } from '../../shared/storage';
-import { COMPACT_WRAP_MAX, DETAILED_WRAP_MAX, previewRowCount } from '../../shared/widget-preview';
 import {
 	loadWidgetSettings,
 	MAX_WIDGET_POSTS,
 	MIN_WIDGET_POSTS,
+	postsFor,
 	saveWidgetSettings,
 	syncWidgetAuth,
 	WIDGET_KEYS,
@@ -33,10 +33,11 @@ const STYLE_OPTIONS = [
 	{ value: 'detailed', label: 'Detailed' },
 ];
 
-const POST_OPTIONS = Array.from({ length: MAX_WIDGET_POSTS - MIN_WIDGET_POSTS + 1 }, (_, i) => {
-	const value = String(MIN_WIDGET_POSTS + i);
-	return { value, label: value };
-});
+const postOptions = (style: WidgetStyle) =>
+	Array.from({ length: postsFor(style, MAX_WIDGET_POSTS) - MIN_WIDGET_POSTS + 1 }, (_, i) => {
+		const value = String(MIN_WIDGET_POSTS + i);
+		return { value, label: value };
+	});
 
 const sourceChosenHint = (hasLogin: boolean) =>
 	hasLogin ? 'The feed or community the widget reads. Until you pick one, it shows Best, your own home feed.' : 'The feed or community the widget reads. Until you pick one, it shows Hot.';
@@ -64,13 +65,15 @@ export function WidgetSettings({
 	const [chosen, setChosen] = useState(false);
 	const hasLogin = Boolean(savedSession.trim());
 	const sourceError = useRef('');
+	/** What the user changed in this visit: newer than anything a slower load read from storage. */
+	const edited = useRef<Partial<WidgetSettingsValues>>({});
 
 	useEffect(() => {
 		void (async () => {
 			// The widget follows the saved login on its own: make its copy (and the default source) match before reading.
 			await syncWidgetAuth(savedSession);
 			const rest = await loadWidgetSettings();
-			setValues(rest);
+			setValues({ ...rest, ...edited.current });
 			setChosen((await getStoredItem(WIDGET_KEYS.sourceChosen)) === '1');
 			if (!isFeed(rest.source)) {
 				setKind('custom');
@@ -82,6 +85,7 @@ export function WidgetSettings({
 
 	function change(patch: Partial<WidgetSettingsValues>) {
 		if (patch.source !== undefined) setChosen(true);
+		edited.current = { ...edited.current, ...patch };
 		setValues((current) => ({ ...current, ...patch }));
 		void saveWidgetSettings(patch).then(() => onSaved('Widget updated'));
 	}
@@ -196,7 +200,7 @@ export function WidgetSettings({
 					<Field
 						stacked
 						label="Layout"
-						hint="Detailed: the details line, then the title. Compact: titles only, so more fit. Titles wrap to a second line when there is room, and everything is spaced evenly over the full height."
+						hint="Detailed: the details line, then the title. Compact: titles only. Long titles wrap onto more lines when there is room, and everything is spaced evenly over the full height."
 					>
 						<SegmentedControl
 							size="small"
@@ -209,17 +213,13 @@ export function WidgetSettings({
 					<Field
 						stacked
 						label="Posts"
-						hint={
-							values.style === 'compact'
-								? `Compact shows ${previewRowCount(values)} titles (2 more than this number, up to 6): titles wrap to two lines when ${COMPACT_WRAP_MAX} or fewer are shown, otherwise they stay on one line.`
-								: `How many posts to show, from 1 to 4. Titles wrap to two lines with ${DETAILED_WRAP_MAX} posts or fewer.`
-						}
+						hint={`How many posts to show, from 1 to ${postsFor(values.style, MAX_WIDGET_POSTS)}. Titles use the space that is left.`}
 					>
 						<SegmentedControl
 							size="small"
 							className="w-full"
-							options={POST_OPTIONS}
-							value={String(values.posts)}
+							options={postOptions(values.style)}
+							value={String(postsFor(values.style, values.posts))}
 							onValueChange={(posts) => change({ posts: Number(posts) })}
 						/>
 					</Field>

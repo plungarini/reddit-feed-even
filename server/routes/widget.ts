@@ -134,7 +134,7 @@ export function parseWidgetRequest(input: Record<string, unknown>): WidgetReques
 		options: {
 			region: normalizeRegion(str(input.region, 10)),
 			style,
-			posts: clampPosts(Number.isNaN(postsRaw) ? DEFAULT_OPTIONS.posts : postsRaw),
+			posts: clampPosts(Number.isNaN(postsRaw) ? DEFAULT_OPTIONS.posts : postsRaw, style),
 			// An empty or all-invalid list means "default" (score and comments). Show nothing by choosing no known detail is not possible.
 			details: picked.length ? [...new Set(picked)] : [...DEFAULT_DETAILS],
 			hideNsfw: !['0', 'false', 'no'].includes(nsfw),
@@ -145,7 +145,7 @@ export function parseWidgetRequest(input: Record<string, unknown>): WidgetReques
 const errorResponse = (message: string, status = 502) => new Response(JSON.stringify({ error: message }), { status, headers: { 'content-type': 'application/json' } });
 const jsonHeaders = (extra: Record<string, string> = {}) => ({ 'content-type': 'application/json', ...extra });
 const respond = (data: WidgetText, headers: Record<string, string>) => new Response(JSON.stringify(data), { headers: jsonHeaders(headers) });
-/** A message screen (login needed, not found...): a normal 200 widget payload with the logo, a title and a hint. */
+/** A message screen (login needed, not found...): a normal 200 widget payload with a title and a hint. */
 const respondMessage = (text: WidgetText, headers: Record<string, string>) => respond(text, headers);
 /** Answers about the request itself (login, source): the same for everyone asking for this source, so shared for a while. */
 const SHARED_MESSAGE = { 'cache-control': `public, max-age=${CACHE_FRESH_SECONDS}`, 'x-widget-cache': 'miss' };
@@ -216,7 +216,8 @@ async function handle(req: WidgetRequest): Promise<Response> {
 
 function fetchListing(path: string, query: Record<string, string>, token: string): Promise<Response> {
 	const url = new URL(`${OAUTH_ORIGIN}${path}`);
-	url.searchParams.set('limit', '15');
+	// Room for up to 6 posts after pinned and (when hidden) NSFW ones are skipped.
+	url.searchParams.set('limit', '25');
 	url.searchParams.set('raw_json', '1');
 	for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
 	return fetch(url.toString(), { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'User-Agent': 'reddit-feed-even/1.0' } });

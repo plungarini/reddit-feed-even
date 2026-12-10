@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { WIDGET_KEYS } from '../src/shared/widget-settings';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -91,7 +93,7 @@ describe('GET /api/widget cache', () => {
 		expect(res.status).toBe(200);
 		expect(res.headers.get('cache-control')).toBe('no-store');
 		const body = await res.json();
-		expect(body.logo).not.toBe('');
+		expect(body.logo).toBe('');
 		expect(body.hint.trim()).toBe('Try again in a few minutes');
 		expect(shown(body).map((l: string) => l.trim())).toEqual(["Couldn't load posts"]);
 		expect(cache.store.size).toBeLessThanOrEqual(1); // at most the shared token, never a widget copy
@@ -211,6 +213,21 @@ describe('POST /api/widget', () => {
 		expect(oauthUrls()[0]).toContain('geo_filter=IT');
 	});
 
+	it('shows as many posts as the stored setting says, sent the way manifest.json builds the body', async () => {
+		reddit.mockImplementation(async (url: string) =>
+			url.includes('/svc/shreddit/token') ? json({ token: 'tok' }) : json({ data: { children: [1, 2, 3, 4, 5, 6].map((n) => ({ kind: 't3', data: { title: `Post ${n}` } })) } }),
+		);
+		const manifest = JSON.parse(readFileSync(new URL('../public/widget/manifest.json', import.meta.url), 'utf8'));
+		expect(manifest.config.posts.source.localStorage).toBe(WIDGET_KEYS.posts);
+		expect(manifest.data.request.body.posts.from).toBe('config.posts');
+		for (const style of ['compact', 'detailed']) {
+			for (const posts of ['1', '2', '3', '4', '5', '6']) {
+				const body = await (await request('/api/widget', post({ style, posts }))).json();
+				for (const suffix of ['', 'Wide'] as const) expect(shown(body, suffix).filter((l: string) => l.startsWith(' > ')), `${style} ${posts}`).toHaveLength(Math.min(Number(posts), style === 'compact' ? 6 : 4));
+			}
+		}
+	});
+
 	it('applies the region only to popular', async () => {
 		await request('/api/widget', post({ source: 'all', region: 'IT' }));
 		expect(oauthUrls()[0]).toContain('/r/all/hot');
@@ -249,7 +266,7 @@ describe('POST /api/widget', () => {
 			const body = await res.json();
 			expect(shown(body).map((l: string) => l.trim())).toEqual(['Log in to see this feed']);
 			expect(body.hint.trim()).toBe('Open Reddit Feed settings');
-			expect(body.logo).not.toBe('');
+			expect(body.logo).toBe('');
 		}
 		expect(reddit).not.toHaveBeenCalled();
 	});

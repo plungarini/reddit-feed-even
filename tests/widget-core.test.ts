@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+	ALL_DETAILS,
 	DEFAULT_OPTIONS,
+	MAX_BYTES,
 	buildWidgetData,
 	cleanText,
 	compactAge,
@@ -8,9 +10,8 @@ import {
 	emptyListingReason,
 	messageWidget,
 	parseWidgetSource,
-	rowCount,
 	textPx,
-	titleLineLimit,
+	clampPosts,
 	titleLines,
 	truncateBytes,
 	truncateWords,
@@ -19,7 +20,7 @@ import {
 	type WidgetText,
 } from '../server/features/widget-core';
 import { CONTAINER_NAMES, CONTAINER_TOPS } from '../server/features/widget-layout';
-import { HINT_BLANKS, HINT_Y, LOGO_H, LOGO_PNG_BASE64, LOGO_Y } from '../src/shared/widget-logo';
+import { HINT_BLANKS, HINT_Y } from '../src/shared/widget-message-layout';
 import { WIDGET_MESSAGES, type MessageId } from '../src/shared/widget-message';
 import { g2TextPx } from '../src/shared/widget-preview';
 
@@ -117,7 +118,7 @@ describe('buildWidgetData', () => {
 		expect(texts(data, true).filter((t) => !isRule(t))).toEqual(texts(data).filter((t) => !isRule(t)));
 		expect(texts(data, true).filter(isRule)).toEqual([rule552, rule552, rule552]);
 		expect(Object.keys(data).sort()).toEqual([...CONTAINER_NAMES, ...CONTAINER_NAMES.map((n) => `${n}Wide`), 'hint', 'hintWide', 'logo'].sort());
-		// the feed clears the message screen's extras: no hint, and an empty logo (an empty image field clears the image)
+		// the feed clears the message screen's hint; `logo` stays empty for installed 0.11.2 layouts
 		expect([data.hint, data.hintWide, data.logo]).toEqual(['', '', '']);
 		expect(JSON.stringify(data)).not.toMatch(/╭|╮/);
 	});
@@ -144,6 +145,33 @@ describe('buildWidgetData', () => {
 		for (const [v, px] of [[rule336, 336], [rule552, 552]] as const) expect(textPx(v)).toBeLessThanOrEqual(px);
 	});
 
+	it('draws a rule between every pair of posts: each style and count, short, long, CJK and mixed titles, both views', () => {
+		const titles = { short: 'Hi', long: 'word '.repeat(80).trim(), cjk: '\u6f22'.repeat(150) };
+		const kinds = Object.values(titles);
+		// every short/long/CJK mix for 1..6 posts
+		const mixes = [1, 2, 3, 4, 5, 6].flatMap((n) => Array.from({ length: kinds.length ** n }, (_, m) => Array.from({ length: n }, (_, i) => kinds[Math.floor(m / kinds.length ** i) % kinds.length])));
+		for (const mix of mixes) {
+			const items = { data: { children: mix.map((title) => post({ title, subreddit: 's'.repeat(21), created_utc: created(5) })) } };
+			for (const style of ['compact', 'detailed'] as const) {
+				// compact ignores the details; detailed has no more than 4 posts
+				for (const details of style === 'compact' ? [[]] : mix.length > 4 ? [] : [[...DEFAULT_OPTIONS.details], ALL_DETAILS, []]) {
+					const data = buildWidgetData(items, hot, { ...DEFAULT_OPTIONS, style, details, posts: mix.length }, NOW)!;
+					for (const wide of [false, true]) {
+						const name = `${style} ${details.length} ${mix.map((t) => t.slice(0, 2))} ${wide}`;
+						const lines = screen(data, wide);
+						// a rule sits between two posts exactly: one fewer than posts, never first, last or doubled
+						const marks = lines.map((l) => (isRule(l.text) ? '-' : 'x')).join('');
+						const shown = clampPosts(mix.length, style);
+						expect(marks.split('-'), name).toHaveLength(shown);
+						expect(marks.split('-').every(Boolean), name).toBe(true);
+						expect(lines.filter((l) => l.text.startsWith(' > ')), name).toHaveLength(shown);
+					}
+					for (const value of Object.values(data)) expect(bytes(value)).toBeLessThanOrEqual(MAX_BYTES);
+				}
+			}
+		}
+	});
+
 	it('toggles the detail parts', () => {
 		const only = (details: WidgetDetail[]) => texts(buildWidgetData(listing, hot, { ...DEFAULT_OPTIONS, details }, NOW)!)[0];
 		expect(only(['age'])).toBe(' 5h');
@@ -153,35 +181,26 @@ describe('buildWidgetData', () => {
 		expect(only(['subreddit', 'age'])).toBe(' r/funny  5h');
 	});
 
-	it('compact: titles only, posts + 2 titles (max 6), one line each from 5 up', () => {
-		expect(rowCount({ ...DEFAULT_OPTIONS, style: 'compact', posts: 4 })).toBe(6);
-		expect(rowCount({ ...DEFAULT_OPTIONS, style: 'compact', posts: 3 })).toBe(5);
-		expect(rowCount({ ...DEFAULT_OPTIONS, style: 'compact', posts: 1 })).toBe(3);
-		const six = buildWidgetData(listing, hot, { ...DEFAULT_OPTIONS, style: 'compact', posts: 4 }, NOW)!;
-		// no detail lines, no rules between one-line titles
-		expect(texts(six)).toEqual([' > First post', ' > Second', ' > Third', ' > Fourth', ' > Fifth', ' > Sixth']);
-		expect(texts(six, true)).toEqual(texts(six));
-		// even spacing: consecutive title lines are equally far apart (to a pixel or two)
-		const ys = screen(six).map((l) => l.y);
-		const steps = ys.slice(1).map((y, i) => y - ys[i]);
-		expect(Math.max(...steps) - Math.min(...steps)).toBeLessThanOrEqual(5);
-		expect(Math.min(...steps)).toBeGreaterThanOrEqual(27);
-		// ...unlike detailed, which spends its first line on the details
-		expect(texts(buildWidgetData(listing, hot, DEFAULT_OPTIONS, NOW)!)[0]).not.toMatch(/^ > /);
+	it('shows exactly the selected number of posts, in both styles and both views', () => {
+		for (const style of ['compact', 'detailed'] as const) {
+			for (const posts of style === 'compact' ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4]) {
+				const data = buildWidgetData(listing, hot, { ...DEFAULT_OPTIONS, style, posts }, NOW)!;
+				for (const wide of [false, true]) expect(texts(data, wide).filter((t) => t.startsWith(' > ')), `${style} ${posts}`).toHaveLength(posts);
+			}
+		}
+		const compact = texts(buildWidgetData(listing, hot, { ...DEFAULT_OPTIONS, style: 'compact' }, NOW)!);
+		expect(compact.filter((t) => !isRule(t))).toEqual([' > First post', ' > Second', ' > Third', ' > Fourth']); // the stored 4, not the maximum // titles only
 	});
 
-	it('titles wrap to two lines (ellipsis on the second) when few blocks are shown', () => {
-		expect(titleLineLimit('compact', 4)).toBe(2);
-		expect(titleLineLimit('compact', 5)).toBe(1);
-		expect(titleLineLimit('detailed', 3)).toBe(2);
-		expect(titleLineLimit('detailed', 4)).toBe(1);
+	it('titles take the free lines and end in "..." only when they do not fit', () => {
 		const long = { data: { children: ['alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega alpha beta gamma delta epsilon zeta'].map((title) => post({ title })) } };
 		const compact = buildWidgetData(long, hot, { ...DEFAULT_OPTIONS, style: 'compact', posts: 1 }, NOW)!;
 		const card = texts(compact);
-		expect(card).toHaveLength(2);
+		// one post: the whole title, on more than two lines, uncut
+		expect(card.length).toBeGreaterThan(2);
 		expect(card[0].startsWith(' > alpha')).toBe(true);
 		expect(card[1].startsWith('    ')).toBe(true); // continuation lines are indented under the title text
-		expect(card[1].endsWith('...')).toBe(true);
+		expect(card.map((l) => l.trim()).join(' ')).toBe(`> ${long.data.children[0].data!.title}`);
 		for (const line of card) expect(textPx(line)).toBeLessThanOrEqual(312);
 		for (const line of texts(compact, true)) expect(textPx(line)).toBeLessThanOrEqual(528);
 		// a title that fits stays on one line, long ones wrap per view width
@@ -194,17 +213,28 @@ describe('buildWidgetData', () => {
 		const url = titleLines('x'.repeat(120), 312, 2);
 		expect(url).toHaveLength(2);
 		for (const line of url) expect(textPx(line)).toBeLessThanOrEqual(312);
-		// detailed with 4 posts stays on one line, with 3 it wraps
-		const four = buildWidgetData({ data: { children: Array.from({ length: 4 }, () => post({ title: 'word '.repeat(60) })) } }, hot, DEFAULT_OPTIONS, NOW)!;
-		expect(texts(four).filter((t) => t.startsWith(' > '))).toHaveLength(4);
-		const three = buildWidgetData({ data: { children: Array.from({ length: 4 }, () => post({ title: 'word '.repeat(60) })) } }, hot, { ...DEFAULT_OPTIONS, posts: 3 }, NOW)!;
-		expect(texts(three).filter((t) => t.startsWith('    '))).toHaveLength(3);
+		// the free lines are shared; a title that does not fit is cut, never dropped
+		const lengths = (style: 'compact' | 'detailed', posts: number) => {
+			const items = { data: { children: Array.from({ length: 6 }, () => post({ title: 'word '.repeat(60).trim() })) } };
+			const lines = texts(buildWidgetData(items, hot, { ...DEFAULT_OPTIONS, style, posts }, NOW)!).filter((t) => !isRule(t) && !t.startsWith(' ['));
+			const out: number[] = [];
+			for (const l of lines) l.startsWith(' > ') ? out.push(1) : out[out.length - 1]++;
+			return out;
+		};
+		expect(lengths('compact', 1)).toEqual([9]);
+		expect(lengths('compact', 3)).toEqual([3, 3, 3]);
+		expect(lengths('compact', 4)).toEqual([2, 2, 2, 2]);
+		expect(lengths('compact', 6)).toEqual([2, 2, 1, 1, 1, 1]);
+		expect(lengths('detailed', 1)).toEqual([8]);
+		expect(lengths('detailed', 2)).toEqual([4, 3]);
+		expect(lengths('detailed', 4)).toEqual([1, 1, 1, 1]);
+		expect(lengths('detailed', 6)).toEqual([1, 1, 1, 1]); // clamped to detailed's 4
 	});
 
 	it('compact: fewer posts leave unused containers empty, with no stray lines', () => {
 		const one = buildWidgetData(listing, hot, { ...DEFAULT_OPTIONS, style: 'compact', posts: 1 }, NOW)!;
-		expect(texts(one).filter((t) => !isRule(t))).toEqual([' > First post', ' > Second', ' > Third']);
-		// a listing with fewer posts than slots stops at the last post
+		expect(texts(one)).toEqual([' > First post']);
+		// a listing with fewer posts than selected stops at the last post
 		const two = buildWidgetData({ data: { children: [post({ title: 'A' }), post({ title: 'B' })] } }, hot, { ...DEFAULT_OPTIONS, style: 'compact' }, NOW)!;
 		expect(texts(two).filter((t) => !isRule(t))).toEqual([' > A', ' > B']);
 		// every container is empty or ends in a line with content (no trailing blank lines)
@@ -269,22 +299,24 @@ describe('buildWidgetData', () => {
 });
 
 describe('messageWidget', () => {
-	it('shows the logo, a centred title and a dimmer hint line, in both views, with no banner and no triangle', () => {
+	it('shows a centred title and a dimmer hint line, in both views, with no banner and no triangle', () => {
 		const m = messageWidget('login');
 		expect(texts(m).map((t) => t.trim())).toEqual(['Log in to see this feed']);
 		expect(m.hint.trim()).toBe('Open Reddit Feed settings');
 		expect(m.hintWide).toBe(m.hint);
 		expect(texts(m, true).map((t) => t.trim())).toEqual(texts(m).map((t) => t.trim()));
-		expect(m.logo).toBe(LOGO_PNG_BASE64);
+		expect(m.logo).toBe(''); // installed 0.11.2 layouts still bind it
 		expect(JSON.stringify(m)).not.toMatch(/╭|─|▲/);
 		expect(Object.keys(m)).toHaveLength(17);
 	});
-	it('puts the title right under the logo and the hint one line under the title', () => {
+	it('centres title and hint vertically, the hint under the title', () => {
 		const m = messageWidget('notFound');
 		const [title] = screen(m);
-		expect(title.y).toBe(LOGO_Y + LOGO_H + 4);
 		// hint line: container top + blank lines
-		expect(HINT_Y + 27 * HINT_BLANKS).toBe(title.y + 27);
+		const hintY = HINT_Y + 27 * HINT_BLANKS;
+		expect(hintY - title.y).toBeGreaterThanOrEqual(27);
+		// ink from 6 px below the top of the title line to the end of the hint line
+		expect(Math.abs((title.y + 6 + hintY + 27) / 2 - 144)).toBeLessThanOrEqual(5);
 		expect(m.hint.split('\n')).toHaveLength(HINT_BLANKS + 1);
 	});
 	it('keeps every message inside the views and the byte limit, with no jargon or status codes', () => {
@@ -293,7 +325,7 @@ describe('messageWidget', () => {
 			const { title, hint } = WIDGET_MESSAGES[id];
 			expect(g2TextPx(title)).toBeLessThanOrEqual(312);
 			expect(g2TextPx(hint)).toBeLessThanOrEqual(272 - 8);
-			for (const [key, value] of Object.entries(m)) if (key !== 'logo') expect(bytes(value)).toBeLessThanOrEqual(512);
+			for (const value of Object.values(m)) expect(bytes(value)).toBeLessThanOrEqual(512);
 			expect(`${title} ${hint}`).not.toMatch(/\b(40\d|50\d|http|api|token|error)\b|▲/i);
 			// centred: the leading space of the title and the room to its right differ by at most one space step
 			const line = texts(m)[0];
