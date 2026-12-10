@@ -1,0 +1,29 @@
+{
+	"config": {
+		"source": "hot",
+		"region": "",
+		"style": "detailed",
+		"posts": "4",
+		"details": "score,comments",
+		"hideNsfw": "1",
+		"session": ""
+	},
+	"response": {
+		"post0": " \n \n \n [ 12.4k ↑  912 c ]\n > A battery that fills in minutes\n \n \n \n [ 2.3k ↑  180 c ]\n > My first sourdough worked",
+		"post1": "",
+		"post2": " \n \n ────────────────\n \n \n \n \n ────────────────",
+		"post3": " [ 8.4k ↑  3.2k c ]\n > Which habit improved your day?\n \n \n \n [ 4.2k ↑  233 c ]\n > Sunrise over the hills today",
+		"post0Wide": " \n \n \n [ 12.4k ↑  912 c ]\n > A battery that fills in minutes\n \n \n \n [ 2.3k ↑  180 c ]\n > My first sourdough worked",
+		"post1Wide": "",
+		"post2Wide": " \n \n ───────────────────────────\n \n \n \n \n ───────────────────────────",
+		"post3Wide": " [ 8.4k ↑  3.2k c ]\n > Which habit improved your day?\n \n \n \n [ 4.2k ↑  233 c ]\n > Sunrise over the hills today",
+		"div0": "",
+		"div1": "",
+		"div2": " \n \n \n \n ────────────────",
+		"div0Wide": "",
+		"div1Wide": "",
+		"div2Wide": " \n \n \n \n ───────────────────────────",
+		"hint": "",
+		"hintWide": ""
+	}
+}
