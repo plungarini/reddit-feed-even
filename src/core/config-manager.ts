@@ -7,6 +7,7 @@
 
 import { describeLoginExpiry } from './auth-helpers';
 import { DEFAULT_CONFIG, mergeConfig } from './config';
+import { normalizeRegion } from '../shared/regions';
 import type { AppConfig, AuthConfig, FeedConfig } from './types';
 import { getStoredItem, removeStoredItem, setStoredItem } from '../shared/storage';
 
@@ -64,8 +65,9 @@ export async function saveSettings(options: {
 	feed: FeedConfig;
 	cacheDurationMs: number;
 	apiBaseUrl: string;
+	region?: string;
 }): Promise<void> {
-	const { auth, feed, cacheDurationMs, apiBaseUrl } = options;
+	const { auth, feed, cacheDurationMs, apiBaseUrl, region } = options;
 
 	// Save auth
 	await saveAuth(auth);
@@ -75,6 +77,7 @@ export async function saveSettings(options: {
 		feed,
 		cache: { durationMs: cacheDurationMs },
 		api: { baseUrl: apiBaseUrl },
+		...(region === undefined ? {} : { region: normalizeRegion(region) }),
 	});
 }
 
@@ -126,4 +129,13 @@ export async function loadCacheConfig(): Promise<{ durationMs?: number }> {
 	const configData = await getStoredItem(CONFIG_KEY);
 	const config = configData ? JSON.parse(configData) : {};
 	return config.cache || {};
+}
+
+/**
+ * Load the saved region of the r/popular listing (for SettingsView)
+ */
+export async function loadRegion(): Promise<string> {
+	const configData = await getStoredItem(CONFIG_KEY);
+	const config = configData ? JSON.parse(configData) : {};
+	return normalizeRegion(config.region);
 }

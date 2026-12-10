@@ -81,6 +81,8 @@ export interface AppConfig {
 	feed: FeedConfig;
 	cache: CacheConfig;
 	api: ApiConfig;
+	/** Region of the r/popular listing (geo_filter code, GLOBAL = worldwide). */
+	region: string;
 }
 
 export interface AuthConfig {
