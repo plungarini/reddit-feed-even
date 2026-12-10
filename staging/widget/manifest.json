@@ -3,41 +3,187 @@
 	"config": {
 		"source": {
 			"type": "string",
-			"source": { "localStorage": "widgetSource" },
+			"source": {
+				"localStorage": "widgetSource"
+			},
+			"required": false
+		},
+		"region": {
+			"type": "string",
+			"source": {
+				"localStorage": "widgetRegion"
+			},
+			"required": false
+		},
+		"style": {
+			"type": "string",
+			"source": {
+				"localStorage": "widgetStyle"
+			},
+			"required": false
+		},
+		"posts": {
+			"type": "string",
+			"source": {
+				"localStorage": "widgetPosts"
+			},
+			"required": false
+		},
+		"details": {
+			"type": "string",
+			"source": {
+				"localStorage": "widgetDetails"
+			},
+			"required": false
+		},
+		"hideNsfw": {
+			"type": "string",
+			"source": {
+				"localStorage": "widgetHideNsfw"
+			},
+			"required": false
+		},
+		"session": {
+			"type": "string",
+			"source": {
+				"localStorage": "widgetSession"
+			},
 			"required": false
 		}
 	},
-	"interval": { "seconds": 600 },
+	"interval": {
+		"seconds": 900
+	},
 	"data": {
-		"interval": 600,
+		"interval": 900,
 		"endpoint": "https://reddit-feed-even.plungarini.workers.dev/api/widget",
 		"request": {
-			"method": "GET",
+			"method": "POST",
 			"url": "https://reddit-feed-even.plungarini.workers.dev/api/widget",
-			"query": {
-				"source": { "from": "config.source" }
+			"body": {
+				"source": {
+					"from": "config.source"
+				},
+				"region": {
+					"from": "config.region"
+				},
+				"style": {
+					"from": "config.style"
+				},
+				"posts": {
+					"from": "config.posts"
+				},
+				"details": {
+					"from": "config.details"
+				},
+				"hideNsfw": {
+					"from": "config.hideNsfw"
+				},
+				"session": {
+					"from": "config.session"
+				}
 			}
 		},
 		"responseMap": {
-			"header": "$.header",
-			"title": "$.title",
-			"meta": "$.meta",
-			"more": "$.more"
+			"post0": "$.post0",
+			"post1": "$.post1",
+			"post2": "$.post2",
+			"post3": "$.post3",
+			"post0Wide": "$.post0Wide",
+			"post1Wide": "$.post1Wide",
+			"post2Wide": "$.post2Wide",
+			"post3Wide": "$.post3Wide",
+			"div0": "$.div0",
+			"div1": "$.div1",
+			"div2": "$.div2",
+			"div0Wide": "$.div0Wide",
+			"div1Wide": "$.div1Wide",
+			"div2Wide": "$.div2Wide",
+			"hint": "$.hint",
+			"hintWide": "$.hintWide",
+			"logo": "$.logo"
 		}
 	},
 	"defaultData": {
-		"config": { "source": "hot" },
+		"config": {
+			"source": "hot",
+			"region": "",
+			"style": "detailed",
+			"posts": "4",
+			"details": "score,comments",
+			"hideNsfw": "1",
+			"session": ""
+		},
 		"response": {
-			"header": "Reddit",
-			"title": "Top post appears here",
-			"meta": "",
-			"more": ""
+			"post0": "",
+			"post1": "",
+			"post2": "",
+			"post3": "",
+			"post0Wide": "",
+			"post1Wide": "",
+			"post2Wide": "",
+			"post3Wide": "",
+			"div0": "",
+			"div1": "",
+			"div2": "",
+			"div0Wide": "",
+			"div1Wide": "",
+			"div2Wide": "",
+			"hint": "                   Loading...",
+			"hintWide": "                   Loading..."
 		}
 	},
 	"bindings": {
-		"header": { "from": "data.header" },
-		"title": { "from": "data.title" },
-		"meta": { "from": "data.meta" },
-		"more": { "from": "data.more" }
+		"post0": {
+			"from": "data.post0"
+		},
+		"post1": {
+			"from": "data.post1"
+		},
+		"post2": {
+			"from": "data.post2"
+		},
+		"post3": {
+			"from": "data.post3"
+		},
+		"post0Wide": {
+			"from": "data.post0Wide"
+		},
+		"post1Wide": {
+			"from": "data.post1Wide"
+		},
+		"post2Wide": {
+			"from": "data.post2Wide"
+		},
+		"post3Wide": {
+			"from": "data.post3Wide"
+		},
+		"div0": {
+			"from": "data.div0"
+		},
+		"div1": {
+			"from": "data.div1"
+		},
+		"div2": {
+			"from": "data.div2"
+		},
+		"div0Wide": {
+			"from": "data.div0Wide"
+		},
+		"div1Wide": {
+			"from": "data.div1Wide"
+		},
+		"div2Wide": {
+			"from": "data.div2Wide"
+		},
+		"hint": {
+			"from": "data.hint"
+		},
+		"hintWide": {
+			"from": "data.hintWide"
+		},
+		"logo": {
+			"from": "data.logo"
+		}
 	}
 }
