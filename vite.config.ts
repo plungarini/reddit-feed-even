@@ -1,3 +1,4 @@
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -23,8 +24,44 @@ const getBaseUrl = (command: string) => {
 	return './';
 };
 
+/**
+ * Files in public/ that are not for the package: the screenshots are for the repo and the listing,
+ * nothing registers sw.js, and the Even app has no use for a web-app manifest or favicon.
+ * The GitHub Pages build keeps them all, as before.
+ */
+const dropRepoOnlyFiles = (): PluginOption => ({
+	name: 'drop-repo-only-files',
+	apply: 'build',
+	transformIndexHtml(html) {
+		if (process.env.GITHUB_PAGES === 'true') return html;
+		return html.replace(/[ \t]*<link rel="(?:manifest|icon)"[^>]*>\r?\n/g, '');
+	},
+	closeBundle() {
+		if (process.env.GITHUB_PAGES === 'true') return;
+		const repoOnly = ['screenshots', 'sw.js', 'manifest.json', 'favicon.ico'];
+		for (const path of repoOnly) rmSync(`dist/${path}`, { recursive: true, force: true });
+	},
+});
+
+/**
+ * Source maps stay on this machine, in the gitignored .docs/sourcemaps/, to read crashes of a packaged
+ * build. File names are hashed, so the maps of earlier builds stay too.
+ */
+const keepSourceMapsLocal = (): PluginOption => ({
+	name: 'keep-source-maps-local',
+	apply: 'build',
+	closeBundle() {
+		if (process.env.GITHUB_PAGES === 'true') return;
+		if (!existsSync('dist/assets')) return;
+		mkdirSync('.docs/sourcemaps', { recursive: true });
+		for (const file of readdirSync('dist/assets')) {
+			if (file.endsWith('.map')) renameSync(`dist/assets/${file}`, `.docs/sourcemaps/${file}`);
+		}
+	},
+});
+
 export default defineConfig(({ command }) => ({
-	plugins: [react(), tailwindcss(), evenHudFullReload()],
+	plugins: [react(), tailwindcss(), evenHudFullReload(), dropRepoOnlyFiles(), keepSourceMapsLocal()],
 	base: getBaseUrl(command),
 	server: {
 		host: true,
@@ -32,7 +69,9 @@ export default defineConfig(({ command }) => ({
 	},
 	build: {
 		outDir: 'dist',
-		sourcemap: true,
+		// Maps would triple the package size; only the GitHub Pages build ships them. 'hidden' leaves
+		// the packaged JS without a pointer to a map.
+		sourcemap: process.env.GITHUB_PAGES === 'true' ? true : 'hidden',
 		target: 'es2022',
 		rollupOptions: {
 			output: {
