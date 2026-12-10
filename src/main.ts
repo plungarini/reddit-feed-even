@@ -103,6 +103,7 @@ function statusParams(content: string, isError = false) {
 	const h = Math.min(STATUS_MAX_H, lineCount * STATUS_LINE_H + STATUS_PAD * 2);
 	const y = Math.max(0, Math.floor((288 - h) / 2));
 
+	const menu = statusMenu(isError);
 	return {
 		containerTotalNum: 1,
 		textObject: [
@@ -120,7 +121,8 @@ function statusParams(content: string, isError = false) {
 				content: box,
 			}),
 		],
-		menuObject: statusMenu(isError),
+		// Omitted (not undefined) when there is no menu: the SDK clears the custom menu then.
+		...(menu ? { menuObject: menu } : {}),
 	};
 }
 
@@ -401,11 +403,6 @@ function handleMenuSelection(
 	uiManager: UIManager,
 	views: Views,
 ): void {
-	if (itemID === MENU_ID.close) {
-		closeApp(bridge);
-		return;
-	}
-
 	const view = uiManager.getCurrentView();
 	const endpoint = endpointForMenuItem(itemID);
 
