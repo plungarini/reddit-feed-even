@@ -10,48 +10,23 @@ import {
 	type LoginExpiry,
 } from '../../core/auth-helpers';
 import { ENDPOINTS } from '../../core/config';
-import { clearConfig, loadApiConfig, loadAuth, loadCacheConfig, loadFeedConfig, saveSettings } from '../../core/config-manager';
+import { clearConfig, loadApiConfig, loadAuth, loadCacheConfig, loadFeedConfig, loadRegion, saveSettings } from '../../core/config-manager';
 import { loadDebugMode, saveDebugMode } from '../../shared/debug-mode';
-import { loadWidgetSource, normalizeWidgetSource, saveWidgetSource } from '../../shared/widget-source';
+import { REGIONS } from '../../shared/regions';
+import { syncWidgetAuth } from '../../shared/widget-settings';
 import { clamp } from '../../shared/utils';
+import { Field } from '../components/Field';
 import { LoginBenefits } from '../components/LoginBenefits';
 import { RedditLoginGuide } from '../components/RedditLoginGuide';
+import { WidgetSettings } from '../components/WidgetSettings';
 
 const ENV_PROXY_URL = (globalThis as any)?.__REDDIT_CLIENT_ENV__?.REDDIT_PROXY_URL;
-
-/** Mobile-friendly stacked field: label + optional hint above the input. */
-function Field({
-	label,
-	hint,
-	error,
-	status,
-	children,
-}: {
-	label: string;
-	hint?: string;
-	error?: string | null;
-	status?: LoginExpiry | null;
-	children: React.ReactNode;
-}) {
-	return (
-		<div className="bg-surface py-4 flex flex-row flex-wrap justify-between gap-2">
-			<div className="flex flex-col gap-2">
-				<span className="text-normal-title text-text">{label}</span>
-				{hint && <span className="text-detail text-text-dim">{hint}</span>}
-				{error && <span className="text-detail text-negative">{error}</span>}
-				{!error && status && (
-					<span className={status.tone === 'ok' ? 'text-detail text-text-dim' : 'text-detail text-negative'}>{status.text}</span>
-				)}
-			</div>
-			{children}
-		</div>
-	);
-}
 
 function clearAll() {
 	if (confirm('Reset all settings and auth data?')) {
 		void (async () => {
 			await clearConfig();
+			await syncWidgetAuth('');
 			await clearPreviewCache();
 			globalThis.location.reload();
 		})();
@@ -74,9 +49,17 @@ export function SettingsView() {
 	const [savedCustom, setSavedCustom] = useState(false);
 	const [guideOpen, setGuideOpen] = useState(false);
 	const [debugLogs, setDebugLogs] = useState(false);
-	const [widgetSource, setWidgetSource] = useState('');
+	const [region, setRegion] = useState('GLOBAL');
+	const [savedSession, setSavedSession] = useState('');
+	const [authLoaded, setAuthLoaded] = useState(false);
 	const loginRef = useRef<HTMLDivElement>(null);
 	const location = useLocation();
+
+	/** Short confirmation for settings that save the moment they change. */
+	const flash = (message: string) => {
+		setToast(message);
+		setTimeout(() => setToast((current) => (current === message ? '' : current)), 1800);
+	};
 
 	// Coming from the Home prompt: open the guide and bring the login section into view.
 	useEffect(() => {
@@ -87,7 +70,7 @@ export function SettingsView() {
 
 	useEffect(() => {
 		void loadDebugMode().then(setDebugLogs);
-		void loadWidgetSource().then(setWidgetSource);
+		void loadRegion().then(setRegion);
 	}, []);
 
 	useEffect(() => {
@@ -102,7 +85,10 @@ export function SettingsView() {
 				]);
 
 				setSavedCustom(hasCustomAuth(auth));
-				if (auth.session) setSession(auth.session);
+				if (auth.session) {
+					setSession(auth.session);
+					setSavedSession(auth.session);
+				}
 				if (auth.userAgent) setUserAgent(auth.userAgent);
 
 				// Load proxy URL from api.baseUrl (or fallback to env)
@@ -118,6 +104,8 @@ export function SettingsView() {
 				}
 			} catch (e) {
 				console.warn('[Settings] Failed to load:', e);
+			} finally {
+				setAuthLoaded(true);
 			}
 		})();
 	}, []);
@@ -152,13 +140,6 @@ export function SettingsView() {
 			showMediaOnly,
 		};
 
-		// The widget reads its source from the saved settings; an unusable entry falls back to "hot" on the server.
-		if (widgetSource.trim() && !normalizeWidgetSource(widgetSource)) {
-			setToast('Widget source should be a feed like "hot" or a subreddit like "r/AskReddit".');
-			return;
-		}
-		await saveWidgetSource(normalizeWidgetSource(widgetSource));
-
 		// Sync link preview cache TTL with feed cache duration
 		await setPreviewCacheTtl(cacheDurationMs);
 
@@ -168,7 +149,11 @@ export function SettingsView() {
 			feed: feedConfig,
 			cacheDurationMs,
 			apiBaseUrl: finalProxyUrl,
+			region,
 		});
+
+		// The widget follows the saved login: hand it the new one, or remove it if the login was cleared.
+		await syncWidgetAuth(sessionClean);
 
 		setToast('Saved! Reloading…');
 		setTimeout(() => globalThis.location.reload(), 800);
@@ -204,8 +189,8 @@ export function SettingsView() {
 					{guideOpen && <RedditLoginGuide />}
 				</Card>
 				<Card>
-					<SettingsGroup label="Paste your login">
-						<Field
+					<SettingsGroup className="overflow-visible" label="Paste your login">
+						<Field stacked
 							label="reddit_session"
 							hint="The reddit_session cookie. The app uses it to get its own short-lived access tokens."
 							error={loginTouched && !sessionCheck.ok ? sessionCheck.message : null}
@@ -225,8 +210,8 @@ export function SettingsView() {
 			<div>
 				<SectionHeader title="App" />
 				<Card>
-					<SettingsGroup label="Feed preferences">
-						<Field label="Default feed sort">
+					<SettingsGroup className="overflow-visible" label="Feed preferences">
+						<Field stacked label="Default feed sort">
 							<Select
 								value={feed}
 								onValueChange={setFeed}
@@ -238,7 +223,7 @@ export function SettingsView() {
 								]}
 							/>
 						</Field>
-						<Field
+						<Field stacked
 							label="Cache duration (minutes)"
 							hint={`Posts and link previews are cached for this duration. Min: ${MIN_CACHE_MINUTES}m, Max: ${MAX_CACHE_MINUTES}m (${Math.floor(MAX_CACHE_MINUTES / 60)}h).`}
 						>
@@ -257,6 +242,16 @@ export function SettingsView() {
 								}}
 							/>
 						</Field>
+						<Field stacked
+							label="Region"
+							hint="Which country the Popular feed (r/popular) is tuned to. Other feeds are not affected. Applies after you save."
+						>
+							<Select
+								value={region}
+								onValueChange={setRegion}
+								options={REGIONS.map((item) => ({ value: item.code, label: item.label }))}
+							/>
+						</Field>
 						<Field label="Show posts with media-only" hint="Show posts that have media, even without body text.">
 							<Toggle checked={showMediaOnly} onChange={setShowMediaOnly} />
 						</Field>
@@ -264,23 +259,22 @@ export function SettingsView() {
 				</Card>
 			</div>
 
-			<div>
-				<SectionHeader title="Dashboard widget" />
-				<Card>
-					<SettingsGroup label="Glasses Dashboard">
-						<Field
-							label="Widget shows"
-							hint='Add the Reddit Feed widget to your Dashboard in the Even app. Type a feed (hot, best, top, rising, controversial, popular, all) or a subreddit like r/AskReddit. Leave empty for hot. It shows the top post and the next three.'
-						>
-							<Input placeholder="hot" value={widgetSource} onChange={(e) => setWidgetSource(e.target.value)} />
-						</Field>
-					</SettingsGroup>
-				</Card>
+			{authLoaded && (
+			<WidgetSettings
+				savedSession={savedSession}
+				onSetupLogin={() => {
+					setGuideOpen(true);
+					loginRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+				}}
+				onSaved={flash}
+			/>
+			)}
 
+			<div>
 				<SectionHeader title="Advanced" />
 				<Card>
-					<SettingsGroup label="Expert settings">
-						<Field label="Worker URL" hint="The server that gets your access token and builds link previews. Leave the default unless you run your own. A custom address may be blocked in the store build, which only lists the default server.">
+					<SettingsGroup className="overflow-visible" label="Expert settings">
+						<Field stacked label="Worker URL" hint="The server that gets your access token and builds link previews. Leave the default unless you run your own. A custom address may be blocked in the store build, which only lists the default server.">
 							<Input
 								type="url"
 								placeholder="https://reddit-feed-even.plungarini.workers.dev"
@@ -297,7 +291,7 @@ export function SettingsView() {
 								}}
 							/>
 						</Field>
-						<Field label="User Agent" hint="User agent for Reddit API calls.">
+						<Field stacked label="User Agent" hint="User agent for Reddit API calls.">
 							<Input
 								type="text"
 								placeholder="reddit-feed-even/1.0"

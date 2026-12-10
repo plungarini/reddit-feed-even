@@ -39,7 +39,7 @@ const SETTINGS_TAB: TabDef = { id: '/settings', label: 'Settings', Icon: IcGear,
 
 function BottomNav({ tabs, activeId, onNavigate }: { tabs: TabDef[]; activeId: string; onNavigate: (id: string) => void }) {
 	return (
-		<nav className="flex items-center border-t border-borde pb-8 pt-4 bg-surface">
+		<nav className="flex items-stretch border-t border-border bg-surface px-2 pt-1 pb-[max(env(safe-area-inset-bottom),0.5rem)]">
 			{tabs.map((tab) => {
 				const isActive = activeId === tab.id;
 				const TabIcon = isActive ? tab.IconActive : tab.Icon;
@@ -49,7 +49,7 @@ function BottomNav({ tabs, activeId, onNavigate }: { tabs: TabDef[]; activeId: s
 						type="button"
 						onClick={() => onNavigate(tab.id)}
 						className={[
-							'flex-1 flex flex-col items-center justify-center gap-1 py-3 cursor-pointer transition-colors',
+							'flex-1 flex flex-col items-center justify-center gap-1 py-2 cursor-pointer transition-colors',
 							isActive ? 'text-accent' : 'text-text-dim hover:text-text',
 						].join(' ')}
 					>
