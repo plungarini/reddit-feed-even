@@ -9,8 +9,6 @@ import type { FeedEndpoint } from '../core/types';
 
 export const MENU_ID = {
 	refresh: 1,
-	openComments: 2,
-	backToPost: 3,
 	backToFeed: 4,
 	retry: 5,
 } as const;
@@ -35,9 +33,7 @@ export const feedMenu = () =>
 		...ENDPOINT_KEYS.map((key, index) => item(ENDPOINTS[key].name, ENDPOINT_MENU_BASE + index)),
 	);
 
-export const detailMenu = () => menu(item('Comments', MENU_ID.openComments), item('Back to feed', MENU_ID.backToFeed));
-
-export const commentsMenu = () => menu(item('Back to post', MENU_ID.backToPost), item('Back to feed', MENU_ID.backToFeed));
+export const detailMenu = () => menu(item('Back to feed', MENU_ID.backToFeed));
 
 /** Loading / rate-limit page has no items (omit the menu). Error page: retry first. */
 export const statusMenu = (isError: boolean): MenuContainerProperty | undefined =>

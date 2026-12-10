@@ -13,7 +13,7 @@ export interface NavigationEntry {
   view: ViewMode;
   pageIndex?: number;        // For feed: which page
   highlightIndex?: number;   // For feed: which post highlighted
-  postId?: string;           // For detail/comments: which post
+  postId?: string;           // For detail: which post
 }
 
 export interface UIState {
@@ -128,16 +128,6 @@ export class UIManager {
       view: 'detail',
       postId,
       // Store return context implicitly in stack order
-    });
-  }
-
-  /**
-   * Navigate to comments for a post
-   */
-  goToComments(postId: string): void {
-    this.pushView({
-      view: 'comments',
-      postId,
     });
   }
 

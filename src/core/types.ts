@@ -27,19 +27,6 @@ export interface RedditPost {
 	isNsfw: boolean;
 }
 
-export interface RedditComment {
-	id: string;
-	author: string;
-	body: string;
-	score: number;
-	createdUtc: number;
-	depth?: number; // Indentation level (0 = top)
-	parentId?: string;
-	replies?: RedditComment[];
-	collapsed?: boolean; // UI state
-	hasMoreReplies?: boolean;
-}
-
 export interface RedditListing<T> {
 	kind: string;
 	data: {
@@ -103,7 +90,7 @@ export interface ApiConfig {
 // UI Types
 // ============================================================================
 
-export type ViewMode = 'feed' | 'detail' | 'comments';
+export type ViewMode = 'feed' | 'detail';
 
 export interface RateLimitState {
 	used: number;
@@ -119,5 +106,4 @@ export interface RateLimitState {
 export interface RedditClientInterface {
 	initialize(): Promise<void>;
 	fetchFeed(config: FeedConfig, after?: string): Promise<{ posts: RedditPost[]; after: string | null }>;
-	fetchComments(postId: string, limit?: number): Promise<RedditComment[]>;
 }
