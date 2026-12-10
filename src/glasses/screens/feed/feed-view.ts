@@ -21,7 +21,7 @@ type ScrollPrimed = 'none' | 'down' | 'up';
 export class FeedView {
 	private readonly bridge: EvenAppBridge;
 
-	// Double-scroll state machine (mirrors CommentView)
+	// Double-scroll state machine
 	private scrollPrimed: ScrollPrimed = 'none';
 	private scrollPrimedAt = 0;
 	private scrollPrimedTimer: ReturnType<typeof setTimeout> | null = null;

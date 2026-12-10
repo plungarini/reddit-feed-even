@@ -6,8 +6,7 @@
  * logged-out one, which Reddit refuses for a few listings such as New.
  */
 
-import { ApiConfig, FeedConfig, RedditClientInterface, RedditComment, RedditListing, RedditPost } from '../core/types';
-import { MAX_UPGRADE_LENGTH } from '../shared/constants';
+import { ApiConfig, FeedConfig, RedditClientInterface, RedditListing, RedditPost } from '../core/types';
 import { DEFAULT_REGION, geoFilterFor } from '../shared/regions';
 import { clamp } from '../shared/utils';
 import { AuthManager } from './auth-manager';
@@ -177,45 +176,6 @@ export class RedditClient implements RedditClientInterface {
 		}
 
 		return { posts, after: listing.data.after };
-	}
-
-	// ========================================================================
-	// Comments
-	// ========================================================================
-
-	async fetchComments(postId: string, limit: number = 100): Promise<RedditComment[]> {
-		const normLimit = Math.min(limit, 100);
-		const response = await this.get<[unknown, RedditListing<any>]>(`/comments/${postId}.json`, {
-			limit: String(normLimit + 10),
-			depth: '1',
-			sort: 'top',
-		});
-		return this.flattenComments(response[1].data.children, normLimit, 2);
-	}
-
-	private flattenComments(children: any[], limit: number, maxDepth: number = 2, depth: number = 0): RedditComment[] {
-		const result: RedditComment[] = [];
-
-		for (const child of children) {
-			if (child.kind !== 't1') continue;
-			if (child.data.author === '[deleted]' || child.data.body === '[deleted]') continue;
-			if (child.data.body && child.data.body.length >= MAX_UPGRADE_LENGTH) continue;
-
-			result.push({
-				id: child.data.id,
-				author: child.data.author,
-				body: child.data.body,
-				score: child.data.score || child.data.ups,
-				createdUtc: child.data.created_utc,
-			});
-
-			if (depth < maxDepth && typeof child.data.replies === 'object') {
-				const replies = child.data.replies?.data?.children ?? [];
-				result.push(...this.flattenComments(replies, maxDepth, depth + 1));
-			}
-		}
-
-		return result.slice(0, limit).sort((a, b) => b.score - a.score);
 	}
 
 	// ========================================================================
