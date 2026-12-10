@@ -13,7 +13,6 @@ import { rateLimitMessage, hasCustomAuth } from './core/auth-helpers';
 import { loadAuth, loadConfig } from './core/config-manager';
 import type { AppConfig, FeedEndpoint } from './core/types';
 import { UIManager } from './core/ui-manager';
-import { CommentView } from './glasses/screens/comments/comment-view';
 import { DetailView } from './glasses/screens/detail/detail-view';
 import { FeedView } from './glasses/screens/feed/feed-view';
 import { endpointForMenuItem, MENU_ID, statusMenu } from './glasses/menus';
@@ -41,9 +40,8 @@ let animDots = 3;
 let loadAnimInterval: ReturnType<typeof setInterval> | null = null;
 let animTickFn: (() => void) | null = null; // set in main() once views are ready
 
-// ─── Abort controllers (detail preview/comments loading) ─────────────────────
+// ─── Abort controllers (detail preview loading) ─────────────────────
 let detailAbortController: AbortController | null = null;
-let commentsAbortController: AbortController | null = null;
 
 // ─── Gesture cooldowns (G2 hardware can fire duplicate events per physical gesture) ───
 const SCROLL_COOLDOWN_MS = 300;
@@ -156,7 +154,6 @@ async function showStatus(bridge: Bridge, content: string, isError = false): Pro
 interface Views {
 	feed: FeedView;
 	detail: DetailView;
-	comment: CommentView;
 }
 
 async function main() {
@@ -201,7 +198,6 @@ async function main() {
 	const views: Views = {
 		feed: new FeedView(bridge),
 		detail: new DetailView(bridge, config.api.baseUrl),
-		comment: new CommentView(bridge),
 	};
 
 	// Wire the animation tick to the render schedule now that all views exist
@@ -260,15 +256,12 @@ async function main() {
 		const entry = uiManager.getCurrentEntry();
 		const view = entry.view;
 
-		// While loading: pass DOUBLE_CLICK through in detail/comments so user can abort
-		if (state.loading || state.loadingMore || state.commentsLoading) {
-			if (type === OsEventTypeList.DOUBLE_CLICK_EVENT && (view === 'detail' || view === 'comments')) {
+		// While loading: pass DOUBLE_CLICK through in detail so user can abort
+		if (state.loading || state.loadingMore) {
+			if (type === OsEventTypeList.DOUBLE_CLICK_EVENT && view === 'detail') {
 				console.log(`[Main] DOUBLE_CLICK abort on view=${view}`);
 				detailAbortController?.abort();
 				detailAbortController = null;
-				commentsAbortController?.abort();
-				commentsAbortController = null;
-				views.comment.reset();
 				uiManager.goBack();
 			}
 			return;
@@ -277,17 +270,15 @@ async function main() {
 		if (view === 'feed') {
 			handleFeedEvent(type, postStore, uiManager, views.feed, bridge);
 		} else if (view === 'detail') {
-			handleDetailEvent(type, postStore, uiManager, views.comment);
-		} else if (view === 'comments') {
-			handleCommentsEvent(type, postStore, uiManager, views.comment);
+			handleDetailEvent(type, uiManager);
 		}
 	});
 
 	// ─── Subscriptions ────────────────────────────────────────────────────────
 
 	postStore.subscribe(() => {
-		const { loading, loadingMore, commentsLoading } = postStore.getState();
-		if (!loading && !loadingMore && !commentsLoading) stopLoadAnim();
+		const { loading, loadingMore } = postStore.getState();
+		if (!loading && !loadingMore) stopLoadAnim();
 		scheduleRender(bridge, postStore, uiManager, views);
 	});
 
@@ -297,11 +288,6 @@ async function main() {
 			detailAbortController?.abort();
 			detailAbortController = null;
 		}
-		if (view !== 'comments') {
-			commentsAbortController?.abort();
-			commentsAbortController = null;
-		}
-		if (view !== 'comments') views.comment.reset();
 		if (view !== 'feed') views.feed.reset();
 		if (view !== 'detail') views.detail.reset();
 		scheduleRender(bridge, postStore, uiManager, views);
@@ -369,7 +355,6 @@ function handleFeedEvent(
 
 function closeApp(bridge: Bridge): void {
 	detailAbortController?.abort();
-	commentsAbortController?.abort();
 	bridge.shutDownPageContainer(1).catch(console.error);
 }
 
@@ -378,9 +363,6 @@ function loadEndpoint(endpoint: FeedEndpoint, postStore: PostStore, uiManager: U
 	activeEndpoint = endpoint;
 	detailAbortController?.abort();
 	detailAbortController = null;
-	commentsAbortController?.abort();
-	commentsAbortController = null;
-	views.comment.reset();
 	startLoadAnim();
 	postStore.prepareForNewLoad();
 	postStore.loadFeedByEndpoint(endpoint).catch(console.error);
@@ -391,8 +373,6 @@ function loadEndpoint(endpoint: FeedEndpoint, postStore: PostStore, uiManager: U
 function backToFeed(uiManager: UIManager): void {
 	detailAbortController?.abort();
 	detailAbortController = null;
-	commentsAbortController?.abort();
-	commentsAbortController = null;
 	while (uiManager.canGoBack()) uiManager.goBack();
 }
 
@@ -417,69 +397,18 @@ function handleMenuSelection(
 		case MENU_ID.retry:
 			loadEndpoint(activeEndpoint, postStore, uiManager, views);
 			break;
-		case MENU_ID.openComments:
-			if (view === 'detail') handleDetailEvent(OsEventTypeList.CLICK_EVENT, postStore, uiManager, views.comment);
-			break;
-		case MENU_ID.backToPost:
-			if (view === 'comments') {
-				commentsAbortController?.abort();
-				commentsAbortController = null;
-				views.comment.reset();
-				uiManager.goBack();
-			}
-			break;
 		case MENU_ID.backToFeed:
-			views.comment.reset();
 			backToFeed(uiManager);
 			break;
 	}
 }
 
-function handleDetailEvent(
-	type: OsEventTypeList | undefined,
-	postStore: PostStore,
-	uiManager: UIManager,
-	commentView: CommentView,
-): void {
-	if (type === OsEventTypeList.CLICK_EVENT || type === undefined) {
-		const post = postStore.getHighlightedPost();
-		if (post) {
-			// Abort any pending detail load before navigating deeper
-			detailAbortController?.abort();
-			detailAbortController = null;
-			commentsAbortController?.abort();
-			commentsAbortController = new AbortController();
-			commentView.reset();
-			commentView.setContext(post.subreddit, post.title);
-			startLoadAnim();
-			uiManager.pushView({ view: 'comments', postId: post.id });
-			postStore.loadComments(commentsAbortController.signal).catch(console.error);
-		}
-	} else if (type === OsEventTypeList.DOUBLE_CLICK_EVENT) {
+/** Scrolling is handled by the firmware and a tap does nothing; only double-tap (back) is ours. */
+function handleDetailEvent(type: OsEventTypeList | undefined, uiManager: UIManager): void {
+	if (type === OsEventTypeList.DOUBLE_CLICK_EVENT) {
 		// Also abort any pending (e.g. link preview update still in flight)
 		detailAbortController?.abort();
 		detailAbortController = null;
-		uiManager.goBack();
-	}
-}
-
-function handleCommentsEvent(
-	type: OsEventTypeList | undefined,
-	postStore: PostStore,
-	uiManager: UIManager,
-	commentView: CommentView,
-): void {
-	const { comments, hasMoreComments, commentsLoading } = postStore.getState();
-	if (type === OsEventTypeList.SCROLL_BOTTOM_EVENT) {
-		commentView.onScrollDown(comments, hasMoreComments, commentsLoading, () =>
-			postStore.loadMoreComments(commentsAbortController?.signal).catch(console.error),
-		);
-	} else if (type === OsEventTypeList.SCROLL_TOP_EVENT) {
-		commentView.onScrollUp(comments, hasMoreComments, commentsLoading);
-	} else if (type === OsEventTypeList.DOUBLE_CLICK_EVENT) {
-		commentsAbortController?.abort();
-		commentsAbortController = null;
-		commentView.reset();
 		uiManager.goBack();
 	}
 }
@@ -539,7 +468,7 @@ async function render(bridge: Bridge, postStore: PostStore, uiManager: UIManager
 		error: state.error ?? null,
 		rateLimited: state.retryInSeconds !== null && state.retryInSeconds !== undefined,
 		activePost:
-			view === 'detail' || view === 'comments'
+			view === 'detail'
 				? (() => {
 						const post = postStore.getHighlightedPost();
 						return post ? createActivePostPreview(post) : null;
@@ -583,15 +512,6 @@ async function render(bridge: Bridge, postStore: PostStore, uiManager: UIManager
 				await views.detail.render(post, detailAbortController?.signal);
 				break;
 			}
-
-			case 'comments':
-				if (state.retryInSeconds !== null && state.retryInSeconds !== undefined) {
-					await showStatus(bridge, rateLimitMessage(state.retryInSeconds, usesCustomAuth), false);
-					return;
-				}
-				await views.comment.render(state.comments, state.hasMoreComments, state.commentsLoading, animDots);
-				break;
-
 		}
 	} catch (e) {
 		console.error('[Render] Error:', e);

@@ -4,7 +4,6 @@
 		"@evenrealities/even_hub_sdk": "0.0.16",
 		"class-variance-authority": "^0.7.1",
 		"clsx": "^2.1.1",
-		"common-tags": "^1.8.2",
 		"even-toolkit": "^1.5.0",
 		"hono": "^4.12.9",
 		"react": "^19.2.4",
@@ -12,13 +11,12 @@
 		"react-router-dom": "^7.13.2",
 		"tailwind-merge": "^3.5.0"
 	},
-	"description": "A full-featured Reddit Feed for Even Realities smart glasses. Browse feeds, read comments, with customizable authenticated or public endpoints.",
+	"description": "A full-featured Reddit Feed for Even Realities smart glasses. Browse feeds and read posts, with customizable authenticated or public endpoints.",
 	"devDependencies": {
 		"@cloudflare/workers-types": "^4.20260329.1",
 		"@evenrealities/evenhub-cli": "0.3.1",
 		"@evenrealities/evenhub-simulator": "0.9.5",
 		"@tailwindcss/vite": "^4.2.2",
-		"@types/common-tags": "^1.8.4",
 		"@types/node": "^25.5.0",
 		"@types/react": "^19.2.14",
 		"@types/react-dom": "^19.2.3",

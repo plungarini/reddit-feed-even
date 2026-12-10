@@ -1,4 +1,4 @@
-import { HINT_ID, HINT_NAME, HINT_TEXT_COLOR, HINT_W, HINT_Y, LOGO_H, LOGO_ID, LOGO_NAME, LOGO_W, LOGO_Y, MESSAGE_VIEWS, hintX, logoX, type MessageView } from '../../src/shared/widget-logo';
+import { HINT_ID, HINT_NAME, HINT_TEXT_COLOR, HINT_W, HINT_Y, MESSAGE_VIEWS, hintX, type MessageView } from '../../src/shared/widget-message-layout';
 
 /**
  * Source of truth for public/widget/layout.json (regenerate with `npm run widget:layout`; a test keeps the two in sync).
@@ -7,7 +7,7 @@ import { HINT_ID, HINT_NAME, HINT_TEXT_COLOR, HINT_W, HINT_Y, LOGO_H, LOGO_ID, L
  * are made of the same seven text containers, bound to response fields in manifest.json (`postN` / `divN` for the card,
  * `postNWide` / `divNWide` for the expanded view). The names are historical: a container is just "a place text can start".
  *
- * A widget layout is static, but what it shows is not: 1..4 posts, one or two lines of title, a detail line or not. So the
+ * A widget layout is static, but what it shows is not: 1..6 posts, titles of one to nine lines, a detail line or not. So the
  * containers do not map to posts. Instead each one starts its text at a different phase of the 27 px line grid (their tops
  * are 1, 5, 8, 14, 17, 20 and 23 px; every one runs down to the bottom edge, so text can start on any of its lines),
  * and `placeBlocks` (widget-place.ts) puts every block of text (a post: detail line + title line(s); in compact a title)
@@ -17,9 +17,9 @@ import { HINT_ID, HINT_NAME, HINT_TEXT_COLOR, HINT_W, HINT_Y, LOGO_H, LOGO_ID, L
  * only changes the text, never the layout.
  *
  * Besides the feed, the same layout shows the message screens (login needed, nothing found, can't load posts: see
- * src/shared/widget-message.ts): the app logo (an image container, `logo`) above a centred title that goes into one of the
- * seven containers, and a dimmer hint line in an eighth text container (`hint`, textColor 2). Both are empty while posts show, so
- * they cost nothing there: a response with posts sends `logo: ""` (which clears the image) and an empty `hint`.
+ * src/shared/widget-message.ts): a centred title that goes into one of the seven containers, and a dimmer hint line in an
+ * eighth text container (`hint`, textColor 2), empty while posts show. There is no image container: an empty one is drawn as a
+ * grey square over the feed on the real device, and a static layout cannot have it on message screens only.
  *
  * Lines are 27 px apart on the device (LVGL line height), containers may overlap (their backgrounds are transparent).
  */
@@ -51,13 +51,6 @@ export const CONTAINER_NAMES = ['post0', 'post1', 'post2', 'post3', 'div0', 'div
  */
 export const CONTAINER_TOPS: readonly number[] = [1, 5, 8, 14, 17, 20, 23];
 
-/** Compact shows the posts setting plus this many titles, one block each, up to COMPACT_MAX_TITLES. */
-export const COMPACT_EXTRA_TITLES = 2;
-export const COMPACT_MAX_TITLES = 6;
-/** Titles wrap to two lines (ellipsis on the second) when at most this many blocks are shown; more than that stay on one line. */
-export const COMPACT_WRAP_MAX = 4;
-export const DETAILED_WRAP_MAX = 3;
-
 const rowStyle = () => (EXPERIMENTAL_ROW_STYLE ? { borderWidth: 0, paddingLength: 0 } : {});
 
 function view(name: MessageView) {
@@ -84,10 +77,8 @@ function view(name: MessageView) {
 		textColor: HINT_TEXT_COLOR,
 		content: '',
 	};
-	// The app logo of the message screens: one shared bound field (`logo`), empty (no image) while posts show.
-	const logo = { containerID: LOGO_ID, containerName: LOGO_NAME, xPosition: logoX(name), yPosition: LOGO_Y, width: LOGO_W, height: LOGO_H };
 	const textObject = [...posts, hint];
-	return { containerTotalNum: textObject.length + 1, textObject, imageObject: [logo] };
+	return { containerTotalNum: textObject.length, textObject, imageObject: [] };
 }
 
 export const WIDGET_LAYOUT = { card: view('card'), expanded: view('expanded') };

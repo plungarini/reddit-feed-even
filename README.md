@@ -4,7 +4,7 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/plungarini/reddit-feed-even)
 
-A full-featured Reddit client for the [Even Realities Glasses](https://www.evenrealities.com) smart glasses. Browse your favourite feeds, read posts and comments, and switch endpoints — all hands-free on a heads-up display.
+A full-featured Reddit client for the [Even Realities Glasses](https://www.evenrealities.com) smart glasses. Browse your favourite feeds, read posts, and switch endpoints — all hands-free on a heads-up display.
 
 ## What it does
 
@@ -15,7 +15,6 @@ Reddit Feed brings the front page of the internet to your G2 glasses. It fetches
 - **Multiple Feeds** – Hot, New, Rising, Top, Controversial, Popular, All, and Best (personalized with auth)
 - **Paginated Browsing** – 4 posts per page; smooth highlight navigation with automatic prefetching
 - **Post Detail View** – Read full titles, self-text, and live link previews fetched in the background
-- **Comments** – Top-level comment threads with pagination and score-sorted ordering
 - **Logged in or logged out** – Works without a login on public feeds; an optional login (the `reddit_session` cookie) unlocks New and your personal Best feed
 - **Smart Rate-Limiting** – Retry countdowns and request throttling to stay within Reddit API limits
 - **In-Memory Caching** – Configurable TTL cache for posts and link previews to reduce API churn
@@ -27,9 +26,8 @@ Reddit Feed brings the front page of the internet to your G2 glasses. It fetches
 1. **Launch** → The app shows a loading animation while it fetches the default feed.
 2. **Feed** → Scroll down/up to highlight one of four posts. Double-scroll at the bottom to load the next page.
 3. **Detail** → Single-tap a highlighted post to open its full text and link preview. Scroll to read long content.
-4. **Comments** → Single-tap again in detail to load top comments. Double-scroll paginates through comment pages.
-5. **Menu** → Tap, then long press opens the native menu: Refresh, the feeds (Best, Hot, New, Rising, Top, Controversial, Popular, All). Detail and Comments menus offer Comments / Back to post / Back to feed. The OS adds its own Close row.
-6. **Back / Exit** → Double-tap goes back from Detail and Comments; double-tap on the feed exits the app.
+4. **Menu** → Tap, then long press opens the native menu: Refresh, the feeds (Best, Hot, New, Rising, Top, Controversial, Popular, All). The Detail menu offers Back to feed. The OS adds its own Close row.
+5. **Back / Exit** → Double-tap goes back from Detail; double-tap on the feed exits the app.
 
 ### Your own Reddit login
 

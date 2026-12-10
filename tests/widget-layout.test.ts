@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { HINT_TEXT_COLOR, HINT_Y, LOGO_H, LOGO_W } from '../src/shared/widget-logo';
+import { HINT_TEXT_COLOR, HINT_Y } from '../src/shared/widget-message-layout';
+import { buildWidgetFixture } from '../server/features/widget-fixture';
 import { CANVAS_H, CONTAINER_NAMES, CONTAINER_TOPS, EXPERIMENTAL_ROW_STYLE, LINE_H, WIDGET_LAYOUT } from '../server/features/widget-layout';
 
 const read = (name: string) => JSON.parse(readFileSync(new URL(`../public/widget/${name}`, import.meta.url), 'utf8'));
@@ -10,25 +11,16 @@ describe('public/widget/layout.json', () => {
 		expect(read('layout.json')).toEqual(WIDGET_LAYOUT);
 	});
 
-	it('has the logo image, seven post containers plus the hint (the cap is eight), no header or footer, and fits the views', () => {
+	it('has seven post containers plus the hint (the cap is eight), no image, header or footer, and fits the views', () => {
 		for (const [name, width] of [['card', 352], ['expanded', 576]] as const) {
 			const view = read('layout.json')[name];
 			expect(view.textObject).toHaveLength(8);
-			expect(view.textObject.length).toBeLessThanOrEqual(8);
-			expect(view.imageObject).toHaveLength(1);
-			expect(view.imageObject.length).toBeLessThanOrEqual(4);
-			expect(view.containerTotalNum).toBe(view.textObject.length + view.imageObject.length);
-			expect(view.containerTotalNum).toBeLessThanOrEqual(12);
-			const [logo] = view.imageObject;
-			expect(logo).toMatchObject({ containerName: 'logo', width: LOGO_W, height: LOGO_H });
-			// centred in the view, a 20..100 px image, inside the canvas
-			expect(logo.xPosition + LOGO_W / 2).toBe(width / 2);
-			expect(Math.min(LOGO_W, LOGO_H)).toBeGreaterThanOrEqual(20);
-			expect(Math.max(LOGO_W, LOGO_H)).toBeLessThanOrEqual(100);
-			expect(logo.yPosition + logo.height).toBeLessThanOrEqual(288);
-			const ids = [...view.textObject, ...view.imageObject].map((b: { containerID: number }) => b.containerID);
+			// an empty image container is drawn as a grey square on the device
+			expect(view.imageObject).toEqual([]);
+			expect(view.containerTotalNum).toBe(view.textObject.length);
+			const ids = view.textObject.map((b: { containerID: number }) => b.containerID);
 			expect(new Set(ids).size).toBe(ids.length);
-			for (const box of [...view.textObject, ...view.imageObject]) {
+			for (const box of view.textObject) {
 				expect(box.xPosition + box.width).toBeLessThanOrEqual(width);
 				expect(box.yPosition + box.height).toBeLessThanOrEqual(288);
 				expect(box.containerName).not.toMatch(/footer|banner|header/i);
@@ -79,16 +71,31 @@ describe('public/widget/layout.json', () => {
 		const manifest = read('manifest.json');
 		const layout = read('layout.json');
 		const texts = [...layout.card.textObject, ...layout.expanded.textObject].map((b: { containerName: string }) => b.containerName).sort();
-		const names = [...texts, 'logo'].sort();
-		expect(Object.keys(manifest.bindings).sort()).toEqual(names);
-		expect(Object.keys(manifest.data.responseMap).sort()).toEqual(names);
-		// the logo has no default (the loading placeholder is text only); every text container does, and none is bigger than 32 bytes
+		expect(Object.keys(manifest.bindings).sort()).toEqual(texts);
+		expect(Object.keys(manifest.data.responseMap).sort()).toEqual(texts);
+		// every text container has a default, and none is bigger than 32 bytes
 		expect(Object.keys(manifest.defaultData.response).sort()).toEqual(texts);
-		expect(manifest.bindings.logo).toEqual({ from: 'data.logo' });
-		expect(manifest.data.responseMap.logo).toBe('$.logo');
 		expect(manifest.defaultData.response.hint.trim()).toBe('Loading...');
 		expect(manifest.defaultData.response.hintWide).toBe(manifest.defaultData.response.hint);
 		for (const value of Object.values(manifest.defaultData.response) as string[]) expect(new TextEncoder().encode(value).length).toBeLessThanOrEqual(32);
 		expect(JSON.stringify(manifest)).not.toMatch(/footer/i);
+	});
+});
+
+describe('public/widget/fixture.json', () => {
+	const manifest = read('manifest.json');
+	const fixture = read('fixture.json');
+
+	it('is the generated sample (run `npm run widget:layout`)', () => {
+		expect(fixture).toEqual(buildWidgetFixture(manifest.defaultData.config));
+	});
+
+	it('has the shape of defaultData, shows four posts in both views and stays within the live byte budget', () => {
+		expect(fixture.config).toEqual(manifest.defaultData.config);
+		expect(Object.keys(fixture.response).sort()).toEqual(Object.keys(manifest.defaultData.response).sort());
+		const values = Object.entries(fixture.response) as Array<[string, string]>;
+		for (const wide of [false, true]) expect(values.filter(([k]) => k.endsWith('Wide') === wide).flatMap(([, v]) => v.match(/ > /g) ?? [])).toHaveLength(4);
+		for (const [, value] of values) expect(new TextEncoder().encode(value).length).toBeLessThanOrEqual(512);
+		expect(JSON.stringify(fixture)).not.toMatch(/Loading|\.\.\.|\bu\//);
 	});
 });

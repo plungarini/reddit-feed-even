@@ -7,7 +7,7 @@
  * With no session saved it asks for a logged-out token instead, which reads most public listings.
  */
 
-import { describeLoginExpiry, jwtExpiryMs } from '../core/auth-helpers';
+import { describeLoginExpiry, jwtExpiryMs, jwtTokenKind } from '../core/auth-helpers';
 
 export { jwtExpiryMs };
 
@@ -54,14 +54,17 @@ export class TokenManager {
 	private cached: { token: string; expMs: number } | null = null;
 	private inflight: Promise<string> | null = null;
 	private lastBackgroundAttempt = 0;
+	private loggedToken = '';
 
 	constructor(private readonly deps: TokenManagerDeps) {}
 
 	/** A token valid for at least a few more minutes, refreshing through the worker if needed. */
 	async getToken(): Promise<string> {
 		if (this.isUsable(this.cached)) {
+			const { token } = this.cached!;
+			this.logKind(token);
 			this.renewSoonIfNeeded();
-			return this.cached!.token;
+			return token;
 		}
 		if (!this.inflight) {
 			this.inflight = this.load().finally(() => {
@@ -69,6 +72,7 @@ export class TokenManager {
 			});
 		}
 		const token = await this.inflight;
+		this.logKind(token);
 		this.renewSoonIfNeeded();
 		return token;
 	}
@@ -76,6 +80,13 @@ export class TokenManager {
 	/** Start getting a token now, so the first feed request does not have to wait for one. */
 	warmUp(): void {
 		void this.getToken().catch((err) => console.warn('[TokenManager] Warm-up failed:', err instanceof Error ? err.message : err));
+	}
+
+	/** One line per distinct token handed out. Never logs the token, the session or the account id. */
+	private logKind(token: string): void {
+		if (token === this.loggedToken) return;
+		this.loggedToken = token;
+		console.log(`[TokenManager] token kind: ${jwtTokenKind(token)}, session saved: ${Boolean(this.deps.getSession().trim())}`);
 	}
 
 	/** A token that is valid but close to expiry is used as is while a new one is fetched in the background. */

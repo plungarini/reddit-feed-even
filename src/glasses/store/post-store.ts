@@ -5,7 +5,6 @@
  * - Posts displayed in pages (4 posts per page)
  * - Highlight tracks selection within current page
  * - Background prefetch when nearing end of loaded posts
- * - Comment tree with toggleable collapse/expand
  *
  * Cache: simple in-memory TTL cache. Posts are held for `cacheDurationMs`
  * (read from window.APP_CONFIG at startup). On refresh (double-tap) the
@@ -13,7 +12,7 @@
  */
 
 import { RedditClient, RedditRateLimitError } from '../../api/reddit-client';
-import { CachedPost, FeedConfig, RedditComment } from '../../core/types';
+import { CachedPost, FeedConfig } from '../../core/types';
 import { clamp } from '../../shared/utils';
 
 type PostStoreListener = () => void;
@@ -27,12 +26,6 @@ export interface PostStoreState {
 	loadingMore: boolean;
 	hasMore: boolean;
 	error: string | null;
-	// Comment state
-	comments: RedditComment[];
-	commentsPage: number;
-	hasMoreComments: boolean;
-	commentsLoading: boolean;
-	expandedComments: Set<string>;
 	retryInSeconds: number | null;
 }
 
@@ -46,11 +39,6 @@ export class PostStore {
 		loadingMore: false,
 		hasMore: true,
 		error: null,
-		comments: [],
-		commentsPage: 0,
-		hasMoreComments: false,
-		commentsLoading: false,
-		expandedComments: new Set(),
 		retryInSeconds: null,
 	};
 
@@ -325,90 +313,6 @@ export class PostStore {
 			console.error('[PostStore] loadMore error:', err);
 		} finally {
 			this.state.loadingMore = false;
-			if (!keepRetryCountdown && this.state.retryInSeconds !== null) this.clearRetryCountdown();
-			this.notify();
-		}
-	}
-
-	// ========================================================================
-	// Comments
-	// ========================================================================
-
-	async loadComments(signal?: AbortSignal): Promise<void> {
-		const post = this.getHighlightedPost();
-		if (!post) return;
-
-		this.state.commentsLoading = true;
-		this.state.comments = [];
-		this.state.commentsPage = 0;
-		this.state.hasMoreComments = false;
-		this.state.expandedComments.clear();
-		this.notify();
-
-		let keepRetryCountdown = false;
-
-		try {
-			const comments = await this.client.fetchComments(post.id);
-			if (signal?.aborted) {
-				console.log('[PostStore] loadComments aborted');
-				return;
-			}
-			this.state.comments = comments;
-			this.state.hasMoreComments = comments.length === 10;
-		} catch (err) {
-			if (err instanceof RedditRateLimitError) {
-				keepRetryCountdown = true;
-				this.startRetryCountdown(err.retryAfterSeconds, () => {
-					if (!signal?.aborted) return this.loadComments(signal);
-				});
-				return;
-			}
-			if (signal?.aborted) {
-				console.log('[PostStore] loadComments aborted (during error)');
-				return;
-			}
-			console.error('[PostStore] loadComments error:', err);
-			this.state.comments = [];
-		} finally {
-			this.state.commentsLoading = false;
-			if (!keepRetryCountdown && this.state.retryInSeconds !== null) this.clearRetryCountdown();
-			this.notify();
-		}
-	}
-
-	async loadMoreComments(signal?: AbortSignal): Promise<void> {
-		const post = this.getHighlightedPost();
-		if (!post || !this.state.hasMoreComments || this.state.commentsLoading) return;
-
-		this.state.commentsLoading = true;
-		this.notify();
-
-		let keepRetryCountdown = false;
-
-		try {
-			const moreComments = await this.client.fetchComments(post.id);
-			if (signal?.aborted) {
-				console.log('[PostStore] loadMoreComments aborted');
-				return;
-			}
-			this.state.comments.push(...moreComments);
-			this.state.commentsPage++;
-			this.state.hasMoreComments = moreComments.length === 10;
-		} catch (err) {
-			if (err instanceof RedditRateLimitError) {
-				keepRetryCountdown = true;
-				this.startRetryCountdown(err.retryAfterSeconds, () => {
-					if (!signal?.aborted) return this.loadMoreComments(signal);
-				});
-				return;
-			}
-			if (signal?.aborted) {
-				console.log('[PostStore] loadMoreComments aborted (during error)');
-				return;
-			}
-			console.error('[PostStore] loadMoreComments error:', err);
-		} finally {
-			this.state.commentsLoading = false;
 			if (!keepRetryCountdown && this.state.retryInSeconds !== null) this.clearRetryCountdown();
 			this.notify();
 		}

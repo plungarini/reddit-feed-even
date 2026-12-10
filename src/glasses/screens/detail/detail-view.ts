@@ -12,7 +12,7 @@
  *
  * Navigation:
  *   Scroll up/down         → scrolls content (firmware handled)
- *   Single tap (CLICK)     → go to comments
+ *   Single tap (CLICK)     → nothing
  *   Double tap             → back to feed
  */
 

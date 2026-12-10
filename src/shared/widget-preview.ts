@@ -1,7 +1,7 @@
 import { G2_FONT_GLYPHS, G2_FONT_KERN } from './g2-font';
 import { DEFAULT_REGION } from './regions';
-import { HINT_NAME, HINT_TEXT_COLOR, HINT_W, HINT_Y, LOGO_H, LOGO_W, LOGO_Y, hintX, logoX, MESSAGE_VIEWS } from './widget-logo';
-import { placeBlocks, placementTexts } from './widget-place';
+import { HINT_NAME, HINT_TEXT_COLOR, HINT_W, HINT_Y, hintX, MESSAGE_VIEWS } from './widget-message-layout';
+import { fitView, WIDGET_MAX_POSTS } from './widget-place';
 import type { WidgetDetail, WidgetSettings } from './widget-settings';
 
 /**
@@ -152,26 +152,21 @@ export interface ViewLayout {
 	height: number;
 	/** The seven post containers and the dim hint container (last), in layout.json order. */
 	boxes: ContainerBox[];
-	/** The logo image container of the message screens. */
-	logo: Rect;
 }
 
 /** Geometry of public/widget/layout.json (see server/features/widget-layout.ts for how it works). */
 export const CANVAS_H = 288;
 export const CONTAINER_NAMES = ['post0', 'post1', 'post2', 'post3', 'div0', 'div1', 'div2'] as const;
 export const CONTAINER_TOPS: readonly number[] = [1, 5, 8, 14, 17, 20, 23];
-/** Compact shows the posts setting plus this many titles (up to COMPACT_MAX_TITLES); titles wrap to two lines up to the *_WRAP_MAX blocks. */
-export const COMPACT_EXTRA_TITLES = 2;
-export const COMPACT_MAX_TITLES = 6;
-export const COMPACT_WRAP_MAX = 4;
-export const DETAILED_WRAP_MAX = 3;
+/** Byte limit of a live text field (mirror of MAX_BYTES on the server). */
+const MAX_BYTES = 512;
 
 function buildView(view: PreviewView): ViewLayout {
 	const { suffix, x, w } = MESSAGE_VIEWS[view];
 	const flat = { borderWidth: 0, borderColor: 0, borderRadius: 0, paddingLength: 0 };
 	const posts: ContainerBox[] = CONTAINER_NAMES.map((name, i) => ({ name: `${name}${suffix}`, x, y: CONTAINER_TOPS[i], w, h: CANVAS_H - CONTAINER_TOPS[i], ...flat }));
 	const hint: ContainerBox = { name: `${HINT_NAME}${suffix}`, x: hintX(view), y: HINT_Y, w: HINT_W, h: CANVAS_H - HINT_Y, ...flat, textColor: HINT_TEXT_COLOR };
-	return { width: view === 'card' ? 352 : 576, height: CANVAS_H, boxes: [...posts, hint], logo: { x: logoX(view), y: LOGO_Y, w: LOGO_W, h: LOGO_H } };
+	return { width: view === 'card' ? 352 : 576, height: CANVAS_H, boxes: [...posts, hint] };
 }
 
 export const VIEW_LAYOUT: Record<PreviewView, ViewLayout> = { card: buildView('card'), expanded: buildView('expanded') };
@@ -312,20 +307,6 @@ export function ruleText(px: number): string {
 	return ` ${'─'.repeat(Math.max(1, Math.floor((px - glyphPx(' ') * 2) / glyphPx('─'))))}`;
 }
 
-/** Blocks shown: detailed = one post each; compact = titles only: the posts setting plus two, up to 6. */
-export const previewRowCount = (settings: WidgetSettings) => (settings.style === 'compact' ? Math.min(COMPACT_MAX_TITLES, settings.posts + COMPACT_EXTRA_TITLES) : settings.posts);
-
-/** Lines a title may take when `shown` blocks are on screen (mirror of titleLineLimit on the server). */
-export const titleLineLimit = (style: WidgetSettings['style'], shown: number) => (shown <= (style === 'compact' ? COMPACT_WRAP_MAX : DETAILED_WRAP_MAX) ? 2 : 1);
-
-/** Text of the seven containers of one view (mirror of layoutBlocks on the server). */
-function layoutBlocks(blocks: string[][], boxPx: number): string[] {
-	const wanted = blocks.slice(1).map((_, i) => blocks[i].length > 1 || blocks[i + 1].length > 1);
-	const placement = placeBlocks(CONTAINER_TOPS, blocks.map((b) => b.length), wanted);
-	if (!placement) return CONTAINER_TOPS.map((_, i) => (i === 0 ? blocks.map((b) => b.join('\n')).join('\n') : ''));
-	return placementTexts(placement, CONTAINER_TOPS.length, blocks, ruleText(boxPx));
-}
-
 // ---- sample content ----
 
 export interface PreviewPost {
@@ -350,10 +331,6 @@ export const SAMPLE_PREVIEW_POSTS: readonly PreviewPost[] = [
 export interface ViewContent {
 	/** Text of the seven containers in layout order (empty string = unused), lines separated by line breaks. */
 	containers: string[];
-	/** Text of the dim hint container (message screens only). */
-	hint?: string;
-	/** The app logo is shown (message screens only). */
-	logo?: boolean;
 }
 
 export interface WidgetPreview {
@@ -365,16 +342,15 @@ export interface WidgetPreview {
 export function buildWidgetPreview(settings: WidgetSettings, posts: readonly PreviewPost[] = SAMPLE_PREVIEW_POSTS): WidgetPreview {
 	const single = /^r\/([A-Za-z0-9_]+)$/.exec(settings.source);
 	// A single-subreddit widget lists posts of that community.
-	const sample = (single ? posts.map((post) => ({ ...post, subreddit: single[1] })) : [...posts]).slice(0, previewRowCount(settings));
+	const count = Math.min(settings.posts, WIDGET_MAX_POSTS[settings.style]);
+	const sample = (single ? posts.map((post) => ({ ...post, subreddit: single[1] })) : [...posts]).slice(0, count);
 	const label = widgetHeaderLabel(settings.source, settings.region);
-	const maxLines = titleLineLimit(settings.style, sample.length);
 	const content = (rowPx: number, boxPx: number): ViewContent => {
-		const blocks = sample.map((post) => {
-			const title = titleLines(post.title, rowPx, maxLines);
-			const first = settings.style === 'detailed' ? detailLine(post, settings.details, rowPx) : '';
-			return first ? [first, ...title] : title;
-		});
-		return { containers: layoutBlocks(blocks, boxPx) };
+		const blocks = sample.map((post) => ({
+			head: settings.style === 'detailed' ? detailLine(post, settings.details, rowPx) : '',
+			title: (maxLines: number) => titleLines(post.title, rowPx, maxLines),
+		}));
+		return { containers: fitView(CONTAINER_TOPS, blocks, ruleText(boxPx), true, MAX_BYTES) };
 	};
 	return { label, view: { card: content(CARD_ROW_PX, CARD_BOX_PX), expanded: content(WIDE_ROW_PX, WIDE_BOX_PX) } };
 }

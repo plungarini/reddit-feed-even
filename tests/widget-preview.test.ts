@@ -4,20 +4,14 @@ import {
 	buildWidgetPreview,
 	CONTAINER_NAMES,
 	CONTAINER_TOPS,
-	COMPACT_EXTRA_TITLES,
-	COMPACT_MAX_TITLES,
-	COMPACT_WRAP_MAX,
-	DETAILED_WRAP_MAX,
 	ruleText,
 	g2Advance,
 	g2TextPx,
 	glyphPx,
 	layoutText,
 	pixelGrey,
-	previewRowCount,
 	SAMPLE_PREVIEW_POSTS,
 	textPx,
-	titleLineLimit,
 	titleLines,
 	truncateWords,
 	VIEW_LAYOUT,
@@ -37,9 +31,6 @@ describe('preview layout matches public/widget/layout.json', () => {
 		it(view, () => {
 			const real = layout[view].textObject as Array<Record<string, number | string>>;
 			const mine = VIEW_LAYOUT[view].boxes;
-			expect(layout[view].imageObject).toHaveLength(1);
-			const [logo] = layout[view].imageObject;
-			expect(VIEW_LAYOUT[view].logo).toEqual({ x: logo.xPosition, y: logo.yPosition, w: logo.width, h: logo.height });
 			expect(mine).toHaveLength(real.length);
 			mine.forEach((box, i) => {
 				const r = real[i];
@@ -60,7 +51,6 @@ describe('preview layout matches public/widget/layout.json', () => {
 	it('uses the same container names, tops and text policy constants as the server', () => {
 		expect([...CONTAINER_NAMES]).toEqual([...serverLayout.CONTAINER_NAMES]);
 		expect([...CONTAINER_TOPS]).toEqual([...serverLayout.CONTAINER_TOPS]);
-		expect([COMPACT_EXTRA_TITLES, COMPACT_MAX_TITLES, COMPACT_WRAP_MAX, DETAILED_WRAP_MAX]).toEqual([serverLayout.COMPACT_EXTRA_TITLES, serverLayout.COMPACT_MAX_TITLES, serverLayout.COMPACT_WRAP_MAX, serverLayout.DETAILED_WRAP_MAX]);
 	});
 
 	it('layout.json is generated from the server layout', () => {
@@ -108,7 +98,7 @@ describe('preview text equals the server text', () => {
 		['one post', { posts: 1 }],
 		['two posts', { posts: 2 }],
 		['compact', { style: 'compact', posts: 3 }],
-		['compact max', { style: 'compact', posts: 4 }],
+		['compact four', { style: 'compact', posts: 4 }],
 		['compact one', { style: 'compact', posts: 1 }],
 		['compact two', { style: 'compact', posts: 2 }],
 		['detailed three', { posts: 3 }],
@@ -132,7 +122,7 @@ describe('preview text equals the server text', () => {
 		const titles = ['Sunrise over the Dolomites', 'Scientists find new species of deep sea octopus near hydrothermal vents in the Pacific Ocean', 'x'.repeat(150), 'word '.repeat(70).trim(), 'What is a skill everyone should learn but nobody teaches?', 'Short', 'Another quite long title that should wrap onto two lines on the card'];
 		const posts = titles.map((title, i) => ({ subreddit: 'AskReddit', title, score: 1000 * (i + 1), comments: 10 * (i + 1), ageHours: i + 1 }));
 		for (const style of ['detailed', 'compact'] as const) {
-			for (const n of [1, 2, 3, 4]) {
+			for (const n of [1, 2, 3, 4, 5, 6]) {
 				for (const offset of [0, 1, 3]) {
 					const settings = { ...base, style, posts: n, details: ['score', 'comments', 'age'] as WidgetSettings['details'] };
 					const rotated = [...posts.slice(offset), ...posts.slice(0, offset)];
@@ -151,7 +141,6 @@ describe('preview text equals the server text', () => {
 	it('wraps titles exactly like the server', () => {
 		const titles = ['Short', 'What is a small thing that instantly improved your day-to-day life?', 'x'.repeat(120), 'word '.repeat(60).trim(), 'BREAKING NEWS PRESIDENT ANNOUNCES MAJOR CHANGES TO NATIONAL POLICY TODAY AND MORE'];
 		for (const t of titles) for (const px of [312, 528]) for (const lines of [1, 2]) expect(titleLines(t, px, lines)).toEqual(server.titleLines(t, px, lines));
-		for (const style of ['compact', 'detailed'] as const) for (const n of [1, 2, 3, 4, 5, 6]) expect(titleLineLimit(style, n)).toBe(server.titleLineLimit(style, n));
 	});
 
 	it('a single-subreddit source lists posts of that community', () => {
@@ -171,28 +160,26 @@ describe('row counts and fitting', () => {
 			.filter((l) => l.text.trim())
 			.sort((a, b) => a.y - b.y);
 
-	it('detailed shows one block per post, compact one title per block: posts + 2 (max 6), wrapped to two lines up to 4', () => {
-		expect(previewRowCount({ ...base, posts: 3 })).toBe(3);
-		expect(previewRowCount({ ...base, style: 'compact', posts: 3 })).toBe(5);
-		expect(previewRowCount({ ...base, style: 'compact', posts: 4 })).toBe(6);
-		expect(previewRowCount({ ...base, style: 'compact', posts: 1 })).toBe(3);
-		const six = screen(buildWidgetPreview({ ...base, style: 'compact', posts: 4 }).view.card.containers);
-		expect(six).toHaveLength(6); // one line per title, no rules between them
-		expect(six.every((l) => l.text.startsWith(' > '))).toBe(true);
-		const one = screen(buildWidgetPreview({ ...base, style: 'compact', posts: 1 }).view.card.containers);
-		expect(one.filter((l) => l.text.startsWith(' > '))).toHaveLength(3);
-		expect(one.some((l) => l.text.startsWith('    '))).toBe(true); // wrapped second lines
-		expect(one.filter((l) => l.text.includes('─'))).toHaveLength(2); // a rule in each gap
+	for (const style of ['compact', 'detailed'] as const) {
+		for (const posts of style === 'compact' ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4]) {
+			it(`${style} ${posts}: exactly ${posts} titles, card and expanded`, () => {
+				const p = buildWidgetPreview({ ...base, style, posts });
+				for (const view of ['card', 'expanded'] as const) expect(screen(p.view[view].containers).filter((l) => l.text.startsWith(' > '))).toHaveLength(posts);
+			});
+		}
+	}
+
+	it('compact has a rule in each gap at every count, up to 6', () => {
+		for (const posts of [1, 2, 3, 4, 5, 6]) {
+			const lines = screen(buildWidgetPreview({ ...base, style: 'compact', posts }).view.card.containers);
+			expect(lines.filter((l) => l.text.includes('─'))).toHaveLength(posts - 1);
+		}
 	});
 
-	it('detailed 4 posts: one line of title each; 3 or fewer: two', () => {
-		const four = screen(buildWidgetPreview({ ...base, posts: 4 }).view.card.containers);
-		expect(four.filter((l) => l.text.startsWith(' > '))).toHaveLength(4);
-		expect(four.filter((l) => l.text.startsWith('    '))).toHaveLength(0);
-		expect(four.filter((l) => l.text.includes('─'))).toHaveLength(3);
-		const three = screen(buildWidgetPreview({ ...base, posts: 3 }).view.card.containers);
-		expect(three.filter((l) => l.text.startsWith('    ')).length).toBeGreaterThan(0);
-		expect(three.filter((l) => l.text.includes('─'))).toHaveLength(2);
+	it('detailed shows at most 4 of a stored 6', () => {
+		const six = buildWidgetPreview({ ...base, posts: 6 });
+		expect(six.view).toEqual(buildWidgetPreview({ ...base, posts: 4 }).view);
+		expect(screen(six.view.card.containers).filter((l) => l.text.startsWith(' > '))).toHaveLength(4);
 	});
 
 	it('unused containers stay empty and no container ends in a blank line', () => {
