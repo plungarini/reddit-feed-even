@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -43,8 +43,25 @@ const dropRepoOnlyFiles = (): PluginOption => ({
 	},
 });
 
+/**
+ * Source maps stay on this machine, in the gitignored .docs/sourcemaps/, to read crashes of a packaged
+ * build. File names are hashed, so the maps of earlier builds stay too.
+ */
+const keepSourceMapsLocal = (): PluginOption => ({
+	name: 'keep-source-maps-local',
+	apply: 'build',
+	closeBundle() {
+		if (process.env.GITHUB_PAGES === 'true') return;
+		if (!existsSync('dist/assets')) return;
+		mkdirSync('.docs/sourcemaps', { recursive: true });
+		for (const file of readdirSync('dist/assets')) {
+			if (file.endsWith('.map')) renameSync(`dist/assets/${file}`, `.docs/sourcemaps/${file}`);
+		}
+	},
+});
+
 export default defineConfig(({ command }) => ({
-	plugins: [react(), tailwindcss(), evenHudFullReload(), dropRepoOnlyFiles()],
+	plugins: [react(), tailwindcss(), evenHudFullReload(), dropRepoOnlyFiles(), keepSourceMapsLocal()],
 	base: getBaseUrl(command),
 	server: {
 		host: true,
@@ -52,7 +69,9 @@ export default defineConfig(({ command }) => ({
 	},
 	build: {
 		outDir: 'dist',
-		sourcemap: true,
+		// Maps would triple the package size; only the GitHub Pages build ships them. 'hidden' leaves
+		// the packaged JS without a pointer to a map.
+		sourcemap: process.env.GITHUB_PAGES === 'true' ? true : 'hidden',
 		target: 'es2022',
 		rollupOptions: {
 			output: {
