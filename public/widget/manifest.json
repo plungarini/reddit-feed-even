@@ -100,8 +100,7 @@
 			"div1Wide": "$.div1Wide",
 			"div2Wide": "$.div2Wide",
 			"hint": "$.hint",
-			"hintWide": "$.hintWide",
-			"logo": "$.logo"
+			"hintWide": "$.hintWide"
 		}
 	},
 	"defaultData": {
@@ -181,9 +180,6 @@
 		},
 		"hintWide": {
 			"from": "data.hintWide"
-		},
-		"logo": {
-			"from": "data.logo"
 		}
 	}
 }

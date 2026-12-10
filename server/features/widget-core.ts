@@ -7,9 +7,8 @@
  * Latin-1 middle dot). Emoji, flags and markup are stripped from post titles.
  */
 
-import { COMPACT_EXTRA_TITLES, COMPACT_MAX_TITLES, COMPACT_WRAP_MAX, CONTAINER_NAMES, CONTAINER_TOPS, DETAILED_WRAP_MAX, EXPERIMENTAL_DIVIDERS } from './widget-layout';
-import { placeBlocks, placementTexts } from './widget-place';
-import { LOGO_PNG_BASE64 } from '../../src/shared/widget-logo';
+import { CONTAINER_NAMES, CONTAINER_TOPS, EXPERIMENTAL_DIVIDERS } from './widget-layout';
+import { fitView, WIDGET_MAX_POSTS } from './widget-place';
 import { WIDGET_MESSAGES, messageViewText, type MessageId } from '../../src/shared/widget-message';
 
 export const MAX_BYTES = 512;
@@ -103,7 +102,7 @@ export interface WidgetOptions {
 	/** GLOBAL or an ISO-3166 alpha-2 code. Only applied to /r/popular. */
 	region: string;
 	style: WidgetStyle;
-	/** How many posts to show (1..4). Compact shows two more titles than that (up to 6). */
+	/** How many posts to show (compact 1..6, detailed 1..4). */
 	posts: number;
 	details: WidgetDetail[];
 	hideNsfw: boolean;
@@ -153,7 +152,10 @@ export interface WidgetText {
 	/** The dimmer second line of a message screen, in an eighth text container. Empty while posts show. */
 	hint: string;
 	hintWide: string;
-	/** Base64 PNG of the app logo, shown by message screens. Empty while posts show: an empty value clears the image. */
+	/**
+	 * Always empty. The current layout has no image, but this worker also serves installed 0.11.2 widgets, whose layout binds
+	 * `logo`: an empty value clears their image, a missing field would not be a valid answer for that binding.
+	 */
 	logo: string;
 }
 
@@ -325,13 +327,8 @@ export function emptyListingReason(listing: RawListing, hideNsfw: boolean): 'nsf
 	return hideNsfw && usablePosts(listing, false).length > 0 ? 'nsfwHidden' : 'empty';
 }
 
-export const clampPosts = (n: number) => Math.min(4, Math.max(1, Math.trunc(Number.isFinite(n) ? n : 4)));
-
-/** Blocks shown: detailed = one post each; compact = titles only: the posts setting plus two, up to 6. */
-export const rowCount = (options: WidgetOptions) => (options.style === 'compact' ? Math.min(COMPACT_MAX_TITLES, clampPosts(options.posts) + COMPACT_EXTRA_TITLES) : clampPosts(options.posts));
-
-/** Lines a title may take when `shown` blocks are on screen: two while they fit with air between them, else one. */
-export const titleLineLimit = (style: WidgetStyle, shown: number) => (shown <= (style === 'compact' ? COMPACT_WRAP_MAX : DETAILED_WRAP_MAX) ? 2 : 1);
+/** The post count as shown: 1 up to the style's maximum (compact holds more than detailed). */
+export const clampPosts = (n: number, style: WidgetStyle) => Math.min(WIDGET_MAX_POSTS[style], Math.max(1, Math.trunc(Number.isFinite(n) ? n : 4)));
 
 const emptyText = (): WidgetText => ({ post0: '', post1: '', post2: '', post3: '', post0Wide: '', post1Wide: '', post2Wide: '', post3Wide: '', div0: '', div1: '', div2: '', div0Wide: '', div1Wide: '', div2Wide: '', hint: '', hintWide: '', logo: '' });
 
@@ -427,23 +424,6 @@ export function ruleText(px: number): string {
 	return ` ${'─'.repeat(Math.max(1, Math.floor((px - glyphPx(' ') * 2) / glyphPx('─'))))}`;
 }
 
-/** One text block of a view (a post, a compact title or a message): its lines, top to bottom. */
-type Block = string[];
-
-/**
- * Puts the blocks of one view where they belong (see widget-place.ts) and returns the text of each of the seven containers.
- * A rule is wanted in a gap when blocks are more than one line tall (a compact list of one-line titles needs none).
- */
-function layoutBlocks(blocks: Block[], boxPx: number): string[] {
-	const wanted = blocks.slice(1).map((_, i) => EXPERIMENTAL_DIVIDERS && (blocks[i].length > 1 || blocks[i + 1].length > 1));
-	const placement = placeBlocks(CONTAINER_TOPS, blocks.map((b) => b.length), wanted);
-	if (!placement) {
-		// Unreachable for the block counts the builder makes (a test covers them); stack everything in the first container rather than lose it.
-		return CONTAINER_TOPS.map((_, i) => (i === 0 ? blocks.map((b) => b.join('\n')).join('\n') : ''));
-	}
-	return placementTexts(placement, CONTAINER_TOPS.length, blocks, ruleText(boxPx));
-}
-
 /** Writes the container texts of one view into the response (`Wide` fields for the expanded view). */
 function assign(out: WidgetText, texts: string[], suffix: '' | 'Wide') {
 	CONTAINER_NAMES.forEach((name, i) => {
@@ -451,27 +431,29 @@ function assign(out: WidgetText, texts: string[], suffix: '' | 'Wide') {
 	});
 }
 
-/** One view's blocks: detailed = detail line + title lines per post; compact = title lines only. */
-function viewBlocks(posts: RawPost[], options: WidgetOptions, nowMs: number, px: number): Block[] {
-	const maxLines = titleLineLimit(options.style, posts.length);
-	return posts.map((post) => {
-		const title = titleLines(cleanText(post.title ?? ''), px, maxLines);
-		const first = options.style === 'detailed' ? detailLine(post, options, nowMs, px) : '';
-		return first ? [first, ...title] : title;
+/**
+ * Text of the seven containers of one view (see widget-place.ts): detailed = detail line + title lines per post,
+ * compact = title lines only, with a rule in every gap.
+ */
+function viewTexts(posts: RawPost[], options: WidgetOptions, nowMs: number, px: number, boxPx: number): string[] {
+	const blocks = posts.map((post) => {
+		const title = cleanText(post.title ?? '');
+		return { head: options.style === 'detailed' ? detailLine(post, options, nowMs, px) : '', title: (maxLines: number) => titleLines(title, px, maxLines) };
 	});
+	return fitView(CONTAINER_TOPS, blocks, ruleText(boxPx), EXPERIMENTAL_DIVIDERS, MAX_BYTES);
 }
 
 /** Builds the widget text from a Reddit listing, or null when it holds nothing to show. */
 export function buildWidgetData(listing: RawListing, _source: WidgetSource, options: WidgetOptions = DEFAULT_OPTIONS, nowMs: number = Date.now()): WidgetText | null {
-	const posts = usablePosts(listing, options.hideNsfw).slice(0, rowCount(options));
+	const posts = usablePosts(listing, options.hideNsfw).slice(0, clampPosts(options.posts, options.style));
 	if (!posts.length) return null;
 	const out = emptyText();
-	assign(out, layoutBlocks(viewBlocks(posts, options, nowMs, CARD_ROW_PX), CARD_BOX_PX), '');
-	assign(out, layoutBlocks(viewBlocks(posts, options, nowMs, WIDE_ROW_PX), WIDE_BOX_PX), 'Wide');
+	assign(out, viewTexts(posts, options, nowMs, CARD_ROW_PX, CARD_BOX_PX), '');
+	assign(out, viewTexts(posts, options, nowMs, WIDE_ROW_PX, WIDE_BOX_PX), 'Wide');
 	return out;
 }
 
-/** A message screen (login needed, not found, can't load...): the logo, a centred title and a dimmer hint, in both views. */
+/** A message screen (login needed, not found, can't load...): a centred title and a dimmer hint, in both views. */
 export function messageWidget(id: MessageId): WidgetText {
 	const out = emptyText();
 	const message = WIDGET_MESSAGES[id];
@@ -482,6 +464,5 @@ export function messageWidget(id: MessageId): WidgetText {
 		});
 		out[`hint${suffix}`] = text.hint;
 	}
-	out.logo = LOGO_PNG_BASE64;
 	return out;
 }

@@ -25,6 +25,68 @@ export const PLACE_MIN_RULE_GAP = 11;
 export const PLACE_CANVAS_H = 288;
 /** Gaps (and the margins, which are as big) never grow beyond this: a small group is centred as a whole instead. */
 export const PLACE_MAX_GAP = 30;
+/** Titles only take more lines while the gaps stay at least this big (room for a rule with air around it). */
+export const PLACE_MIN_GAP = 15;
+/**
+ * The most posts each style offers. Detailed (2 lines per post at least) is what the canvas holds. Compact (1 line at least)
+ * would hold 7 by the same arithmetic; 6 is the chosen cap.
+ */
+export const WIDGET_MAX_POSTS = { compact: 6, detailed: 4 } as const;
+
+/** Text lines that `blocks` blocks can have together while every gap (and margin) stays at PLACE_MIN_GAP or more. */
+export const maxViewLines = (blocks: number): number => Math.floor((PLACE_CANVAS_H + PLACE_INK_TOP * blocks - PLACE_MIN_GAP * (blocks + 1)) / PLACE_LINE);
+
+/**
+ * Lines for each title: one each, then the spare lines go one at a time to the shortest title that still needs more
+ * (the earlier post first). `wanted` is what each title needs uncut, `fixed` the lines taken by everything else.
+ */
+export function allotTitleLines(wanted: readonly number[], fixed: number): number[] {
+	const out = wanted.map(() => 1);
+	for (let left = maxViewLines(wanted.length) - fixed - wanted.length; left > 0; left--) {
+		let pick = -1;
+		out.forEach((n, i) => {
+			if (n < wanted[i] && (pick < 0 || n < out[pick])) pick = i;
+		});
+		if (pick < 0) break;
+		out[pick]++;
+	}
+	return out;
+}
+
+/** One post of a view: an optional line above the title, and the title wrapped (and cut with "...") to at most `maxLines`. */
+export interface ViewPost {
+	head: string;
+	title: (maxLines: number) => string[];
+}
+
+/**
+ * Container texts of one view: gives every title its lines, places the blocks and rules, and takes lines back (longest
+ * title first) while a container would be over `maxBytes` UTF-8 bytes.
+ */
+export function fitView(containerTops: readonly number[], posts: readonly ViewPost[], rule: string, dividers: boolean, maxBytes: number): string[] {
+	const heads = posts.filter((p) => p.head).length;
+	const limits = allotTitleLines(
+		posts.map((p) => p.title(Infinity).length),
+		heads,
+	);
+	const wanted = posts.slice(1).map(() => dividers);
+	const encoder = new TextEncoder();
+	for (;;) {
+		const blocks = posts.map((p, i) => (p.head ? [p.head, ...p.title(limits[i])] : p.title(limits[i])));
+		const placement = placeBlocks(
+			containerTops,
+			blocks.map((b) => b.length),
+			wanted,
+		);
+		// Unreachable for the block counts the builders make (a test covers them); stack everything rather than lose it.
+		const texts = placement ? placementTexts(placement, containerTops.length, blocks, rule) : containerTops.map((_, i) => (i === 0 ? blocks.map((b) => b.join('\n')).join('\n') : ''));
+		if (texts.every((t) => encoder.encode(t).length <= maxBytes)) return texts;
+		let longest = 0;
+		limits.forEach((n, i) => n > limits[longest] && (longest = i));
+		if (limits[longest] <= 1) return texts;
+		limits[longest]--;
+	}
+}
 
 export interface PlacedBlock {
 	/** Index into the container list. */
