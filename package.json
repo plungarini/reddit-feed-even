@@ -15,7 +15,7 @@
 	"description": "A full-featured Reddit Feed for Even Realities smart glasses. Browse feeds, read comments, with customizable authenticated or public endpoints.",
 	"devDependencies": {
 		"@cloudflare/workers-types": "^4.20260329.1",
-		"@evenrealities/evenhub-cli": "0.2.0",
+		"@evenrealities/evenhub-cli": "0.3.1",
 		"@evenrealities/evenhub-simulator": "0.9.5",
 		"@tailwindcss/vite": "^4.2.2",
 		"@types/common-tags": "^1.8.4",
@@ -52,7 +52,8 @@
 		"pack": "npm run build && evenhub pack app.json dist -o reddit-feed.ehpk --sdk-ver 0.0.16",
 		"qr": "node ../../scripts/qr.mjs",
 		"server": "wrangler dev --port 3001 --ip 0.0.0.0",
-		"typecheck": "tsc --noEmit"
+		"typecheck": "tsc --noEmit",
+		"widget:layout": "tsx scripts/gen-widget-layout.ts"
 	},
 	"type": "module"
 }

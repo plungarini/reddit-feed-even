@@ -1,5 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { buildWidgetData, compactCount, parseWidgetSource, truncateBytes } from '../server/features/widget-core';
+import {
+	DEFAULT_OPTIONS,
+	buildWidgetData,
+	cleanText,
+	compactAge,
+	compactCount,
+	emptyListingReason,
+	messageWidget,
+	parseWidgetSource,
+	rowCount,
+	textPx,
+	titleLineLimit,
+	titleLines,
+	truncateBytes,
+	truncateWords,
+	withRegion,
+	type WidgetDetail,
+	type WidgetText,
+} from '../server/features/widget-core';
+import { CONTAINER_NAMES, CONTAINER_TOPS } from '../server/features/widget-layout';
+import { HINT_BLANKS, HINT_Y, LOGO_H, LOGO_PNG_BASE64, LOGO_Y } from '../src/shared/widget-logo';
+import { WIDGET_MESSAGES, type MessageId } from '../src/shared/widget-message';
+import { g2TextPx } from '../src/shared/widget-preview';
 
 const post = (over: Record<string, unknown> = {}) => ({
 	kind: 't3',
@@ -14,7 +36,6 @@ describe('parseWidgetSource', () => {
 		expect(parseWidgetSource('r/AskReddit')).toMatchObject({ path: '/r/AskReddit/hot', label: 'r/AskReddit' });
 		expect(parseWidgetSource('/r/pics/')).toMatchObject({ path: '/r/pics/hot' });
 		expect(parseWidgetSource('AskReddit').path).toBe('/r/AskReddit/hot');
-		expect(parseWidgetSource('new').path).toBe('/r/new/hot'); // not a feed we offer logged out: treated as a subreddit name
 		expect(parseWidgetSource('../etc').path).toBe('/hot');
 		expect(parseWidgetSource('').path).toBe('/hot');
 		expect(parseWidgetSource(undefined).path).toBe('/hot');
@@ -26,7 +47,8 @@ describe('truncateBytes', () => {
 		expect(truncateBytes('short', 20)).toBe('short');
 		const cut = truncateBytes('é'.repeat(50), 21);
 		expect(new TextEncoder().encode(cut).length).toBeLessThanOrEqual(21);
-		expect(cut.endsWith('…')).toBe(true);
+		expect(cut.endsWith('...')).toBe(true);
+		expect(cut).not.toContain('…');
 		expect(truncateBytes('  a \n b  ', 20)).toBe('a b');
 	});
 });
@@ -40,52 +62,280 @@ describe('compactCount', () => {
 	});
 });
 
+/** What a view shows: every non-blank line of every container with the canvas y of its top (container top + 27 per line), top to bottom. */
+function screen(data: WidgetText, wide = false) {
+	const out: Array<{ y: number; text: string }> = [];
+	CONTAINER_NAMES.forEach((name, i) => {
+		data[`${name}${wide ? 'Wide' : ''}` as keyof WidgetText].split('\n').forEach((text, k) => {
+			if (text.trim()) out.push({ y: CONTAINER_TOPS[i] + 27 * k, text });
+		});
+	});
+	return out.sort((a, b) => a.y - b.y);
+}
+const texts = (data: WidgetText, wide = false) => screen(data, wide).map((l) => l.text);
+const isRule = (text: string) => /^ ─+$/.test(text);
+
+const NOW = Date.UTC(2026, 0, 1, 12, 0, 0);
+const enc = new TextEncoder();
+const bytes = (v: string) => enc.encode(v).length;
+const created = (hoursAgo: number) => NOW / 1000 - hoursAgo * 3600;
+
 describe('buildWidgetData', () => {
-	it('shows the top post and the next three, skipping pinned and adult posts', () => {
-		const listing = {
-			data: {
-				children: [
-					post({ title: 'Pinned', stickied: true }),
-					post({ title: 'Adult', over_18: true }),
-					post({ title: 'First post', subreddit: 'funny', score: 12345, num_comments: 900 }),
-					post({ title: 'Second' }),
-					post({ title: 'Third' }),
-					post({ title: 'Fourth' }),
-					post({ title: 'Fifth' }),
-				],
-			},
-		};
-		const data = buildWidgetData(listing, parseWidgetSource('hot'))!;
-		expect(data.header).toBe('Hot');
-		expect(data.title).toBe('First post');
-		expect(data.meta).toBe('r/funny · 12.3k up · 900 comments');
-		expect(data.more).toBe('2. Second\n3. Third\n4. Fourth');
+	const listing = {
+		data: {
+			children: [
+				post({ title: 'Pinned', stickied: true }),
+				post({ title: 'Adult', over_18: true }),
+				post({ title: 'First post', subreddit: 'funny', score: 12345, num_comments: 900, created_utc: created(5) }),
+				post({ title: 'Second' }),
+				post({ title: 'Third' }),
+				post({ title: 'Fourth' }),
+				post({ title: 'Fifth' }),
+				post({ title: 'Sixth' }),
+			],
+		},
+	};
+	const hot = parseWidgetSource('hot');
+	const rule336 = ` ${'─'.repeat(16)}`;
+	const rule552 = ` ${'─'.repeat(27)}`;
+
+	it('detailed: feed-style blocks (details line + "> title"), skipping pinned and adult, no banner or footer', () => {
+		const data = buildWidgetData(listing, hot, DEFAULT_OPTIONS, NOW)!;
+		expect(texts(data)).toEqual([
+			' [ 12.3k ↑  900 c ]',
+			' > First post',
+			rule336,
+			' [ 1.5k ↑  42 c ]',
+			' > Second',
+			rule336,
+			' [ 1.5k ↑  42 c ]',
+			' > Third',
+			rule336,
+			' [ 1.5k ↑  42 c ]',
+			' > Fourth',
+		]);
+		expect(texts(data, true).filter((t) => !isRule(t))).toEqual(texts(data).filter((t) => !isRule(t)));
+		expect(texts(data, true).filter(isRule)).toEqual([rule552, rule552, rule552]);
+		expect(Object.keys(data).sort()).toEqual([...CONTAINER_NAMES, ...CONTAINER_NAMES.map((n) => `${n}Wide`), 'hint', 'hintWide', 'logo'].sort());
+		// the feed clears the message screen's extras: no hint, and an empty logo (an empty image field clears the image)
+		expect([data.hint, data.hintWide, data.logo]).toEqual(['', '', '']);
+		expect(JSON.stringify(data)).not.toMatch(/╭|╮/);
 	});
 
-	it('does not repeat the subreddit when the widget is already one subreddit', () => {
-		const data = buildWidgetData({ data: { children: [post()] } }, parseWidgetSource('r/pics'))!;
-		expect(data.meta).toBe('1.5k up · 42 comments');
+	it('honours the posts count: fewer blocks, centred, with one rule per gap', () => {
+		const two = buildWidgetData(listing, hot, { ...DEFAULT_OPTIONS, posts: 2 }, NOW)!;
+		expect(texts(two)).toEqual([' [ 12.3k ↑  900 c ]', ' > First post', rule336, ' [ 1.5k ↑  42 c ]', ' > Second']);
+		const one = buildWidgetData({ data: { children: [post()] } }, hot, DEFAULT_OPTIONS, NOW)!;
+		expect(texts(one)).toEqual([' [ 1.5k ↑  42 c ]', ' > A post']);
+		// the group is vertically centred: equal margins above and below (ink from 6 px below the top of the first line to the end of the last)
+		const lines = screen(one);
+		const top = lines[0].y + 6;
+		const bottom = 288 - (lines[lines.length - 1].y + 27);
+		expect(Math.abs(top - bottom)).toBeLessThanOrEqual(3);
 	});
 
-	it('keeps every field within the widget byte limits and returns null when empty', () => {
+	it('rules sit between blocks only: none under the last block, none when only one block is shown', () => {
+		const four = texts(buildWidgetData(listing, hot, DEFAULT_OPTIONS, NOW)!);
+		expect(isRule(four[0])).toBe(false);
+		expect(isRule(four[four.length - 1])).toBe(false);
+		expect(four.filter(isRule)).toHaveLength(3);
+		const one = buildWidgetData(listing, hot, { ...DEFAULT_OPTIONS, posts: 1 }, NOW)!;
+		expect(texts(one).some(isRule)).toBe(false);
+		for (const [v, px] of [[rule336, 336], [rule552, 552]] as const) expect(textPx(v)).toBeLessThanOrEqual(px);
+	});
+
+	it('toggles the detail parts', () => {
+		const only = (details: WidgetDetail[]) => texts(buildWidgetData(listing, hot, { ...DEFAULT_OPTIONS, details }, NOW)!)[0];
+		expect(only(['age'])).toBe(' 5h');
+		expect(only(['score'])).toBe(' [ 12.3k ↑ ]');
+		expect(only(['comments'])).toBe(' [ 900 c ]');
+		expect(only(['subreddit'])).toBe(' r/funny');
+		expect(only(['subreddit', 'age'])).toBe(' r/funny  5h');
+	});
+
+	it('compact: titles only, posts + 2 titles (max 6), one line each from 5 up', () => {
+		expect(rowCount({ ...DEFAULT_OPTIONS, style: 'compact', posts: 4 })).toBe(6);
+		expect(rowCount({ ...DEFAULT_OPTIONS, style: 'compact', posts: 3 })).toBe(5);
+		expect(rowCount({ ...DEFAULT_OPTIONS, style: 'compact', posts: 1 })).toBe(3);
+		const six = buildWidgetData(listing, hot, { ...DEFAULT_OPTIONS, style: 'compact', posts: 4 }, NOW)!;
+		// no detail lines, no rules between one-line titles
+		expect(texts(six)).toEqual([' > First post', ' > Second', ' > Third', ' > Fourth', ' > Fifth', ' > Sixth']);
+		expect(texts(six, true)).toEqual(texts(six));
+		// even spacing: consecutive title lines are equally far apart (to a pixel or two)
+		const ys = screen(six).map((l) => l.y);
+		const steps = ys.slice(1).map((y, i) => y - ys[i]);
+		expect(Math.max(...steps) - Math.min(...steps)).toBeLessThanOrEqual(5);
+		expect(Math.min(...steps)).toBeGreaterThanOrEqual(27);
+		// ...unlike detailed, which spends its first line on the details
+		expect(texts(buildWidgetData(listing, hot, DEFAULT_OPTIONS, NOW)!)[0]).not.toMatch(/^ > /);
+	});
+
+	it('titles wrap to two lines (ellipsis on the second) when few blocks are shown', () => {
+		expect(titleLineLimit('compact', 4)).toBe(2);
+		expect(titleLineLimit('compact', 5)).toBe(1);
+		expect(titleLineLimit('detailed', 3)).toBe(2);
+		expect(titleLineLimit('detailed', 4)).toBe(1);
+		const long = { data: { children: ['alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega alpha beta gamma delta epsilon zeta'].map((title) => post({ title })) } };
+		const compact = buildWidgetData(long, hot, { ...DEFAULT_OPTIONS, style: 'compact', posts: 1 }, NOW)!;
+		const card = texts(compact);
+		expect(card).toHaveLength(2);
+		expect(card[0].startsWith(' > alpha')).toBe(true);
+		expect(card[1].startsWith('    ')).toBe(true); // continuation lines are indented under the title text
+		expect(card[1].endsWith('...')).toBe(true);
+		for (const line of card) expect(textPx(line)).toBeLessThanOrEqual(312);
+		for (const line of texts(compact, true)) expect(textPx(line)).toBeLessThanOrEqual(528);
+		// a title that fits stays on one line, long ones wrap per view width
+		expect(titleLines('Short one', 312, 2)).toEqual([' > Short one']);
+		expect(titleLines('Short one', 312, 1)).toEqual([' > Short one']);
+		const wrapped = titleLines('word '.repeat(60).trim(), 312, 2);
+		expect(wrapped).toHaveLength(2);
+		expect(wrapped[1].endsWith('...')).toBe(true);
+		// ...a single unbreakable word is split rather than overflowing
+		const url = titleLines('x'.repeat(120), 312, 2);
+		expect(url).toHaveLength(2);
+		for (const line of url) expect(textPx(line)).toBeLessThanOrEqual(312);
+		// detailed with 4 posts stays on one line, with 3 it wraps
+		const four = buildWidgetData({ data: { children: Array.from({ length: 4 }, () => post({ title: 'word '.repeat(60) })) } }, hot, DEFAULT_OPTIONS, NOW)!;
+		expect(texts(four).filter((t) => t.startsWith(' > '))).toHaveLength(4);
+		const three = buildWidgetData({ data: { children: Array.from({ length: 4 }, () => post({ title: 'word '.repeat(60) })) } }, hot, { ...DEFAULT_OPTIONS, posts: 3 }, NOW)!;
+		expect(texts(three).filter((t) => t.startsWith('    '))).toHaveLength(3);
+	});
+
+	it('compact: fewer posts leave unused containers empty, with no stray lines', () => {
+		const one = buildWidgetData(listing, hot, { ...DEFAULT_OPTIONS, style: 'compact', posts: 1 }, NOW)!;
+		expect(texts(one).filter((t) => !isRule(t))).toEqual([' > First post', ' > Second', ' > Third']);
+		// a listing with fewer posts than slots stops at the last post
+		const two = buildWidgetData({ data: { children: [post({ title: 'A' }), post({ title: 'B' })] } }, hot, { ...DEFAULT_OPTIONS, style: 'compact' }, NOW)!;
+		expect(texts(two).filter((t) => !isRule(t))).toEqual([' > A', ' > B']);
+		// every container is empty or ends in a line with content (no trailing blank lines)
+		for (const data of [one, two]) for (const value of Object.values(data)) expect(value === '' || value.split('\n').pop()!.trim() !== '').toBe(true);
+	});
+
+	it('shows adult posts only when hideNsfw is off', () => {
+		const data = buildWidgetData(listing, hot, { ...DEFAULT_OPTIONS, hideNsfw: false }, NOW)!;
+		expect(texts(data)[1]).toBe(' > Adult');
+	});
+
+	it('applies the region to r/popular only (the query; the widget prints no label)', () => {
+		const popular = buildWidgetData(listing, parseWidgetSource('popular'), { ...DEFAULT_OPTIONS, region: 'it' }, NOW)!;
+		expect(texts(popular, true)[1]).toBe(' > First post');
+		expect(withRegion(parseWidgetSource('popular'), 'it').query.geo_filter).toBe('IT');
+		expect(withRegion(parseWidgetSource('popular'), 'bogus').query.geo_filter).toBe('GLOBAL');
+		expect(withRegion(parseWidgetSource('all'), 'IT')).toEqual(parseWidgetSource('all'));
+		expect(withRegion(parseWidgetSource('hot'), 'IT').query.geo_filter).toBe('GLOBAL');
+	});
+
+	it('cuts long titles to one line with ASCII dots, within each view width', () => {
+		const data = buildWidgetData({ data: { children: Array.from({ length: 4 }, () => post({ title: 'word '.repeat(80) })) } }, hot, DEFAULT_OPTIONS, NOW)!;
+		const card = texts(data).filter((t) => t.startsWith(' > '))[0];
+		const wide = texts(data, true).filter((t) => t.startsWith(' > '))[0];
+		expect(card.endsWith('...')).toBe(true);
+		expect(wide.endsWith('...')).toBe(true);
+		expect(textPx(card)).toBeLessThanOrEqual(312);
+		expect(textPx(wide)).toBeLessThanOrEqual(528);
+		expect(Array.from(wide).length).toBeGreaterThan(Array.from(card).length);
+		for (const v of Object.values(data)) expect(v).not.toContain('…');
+	});
+
+	it('drops the least important detail parts when the card line is too narrow', () => {
+		const data = buildWidgetData({ data: { children: [post({ subreddit: 'averyveryverylongsubname', score: 123456, num_comments: 98765, created_utc: created(5) })] } }, hot, { ...DEFAULT_OPTIONS, details: ['score', 'comments', 'subreddit', 'age'] }, NOW)!;
+		expect(textPx(texts(data)[0])).toBeLessThanOrEqual(312);
+		expect(texts(data, true)[0]).toContain('5h');
+	});
+
+	it('strips emoji, flags and markup and cuts at a word boundary', () => {
+		expect(cleanText('Hi 🔥👨‍👩‍👧 *there* 🇮🇹 [link](http://x.y) ❤️')).toBe('Hi there link');
+		expect(truncateWords('alpha beta gamma delta epsilon', 18)).toBe('alpha beta...');
+		expect(Array.from(truncateWords('x'.repeat(60), 20))).toHaveLength(20);
+	});
+
+	it('keeps every field within the byte limits, also with multibyte text', () => {
 		const long = 'word '.repeat(200);
-		const data = buildWidgetData({ data: { children: [post({ title: long }), post({ title: long }), post({ title: long })] } }, parseWidgetSource('hot'))!;
-		const enc = new TextEncoder();
-		for (const value of Object.values(data)) expect(enc.encode(value).length).toBeLessThanOrEqual(512);
-		expect(buildWidgetData({ data: { children: [] } }, parseWidgetSource('hot'))).toBeNull();
-		expect(buildWidgetData({}, parseWidgetSource('hot'))).toBeNull();
+		const wide = 'é世界'.repeat(100);
+		const children = [post({ title: long }), ...Array.from({ length: 5 }, () => post({ title: wide }))];
+		for (const style of ['detailed', 'compact'] as const) {
+			const data = buildWidgetData({ data: { children } }, hot, { ...DEFAULT_OPTIONS, style, posts: 4 }, NOW)!;
+			for (const value of Object.values(data)) expect(bytes(value)).toBeLessThanOrEqual(512);
+		}
+		expect(buildWidgetData({ data: { children: [] } }, hot)).toBeNull();
+		expect(buildWidgetData({}, hot)).toBeNull();
+	});
+
+	it('formats ages', () => {
+		expect(compactAge(NOW / 1000 - 90, NOW)).toBe('1m');
+		expect(compactAge(created(30), NOW)).toBe('1d');
+		expect(compactAge(undefined, NOW)).toBe('');
 	});
 });
 
-import { normalizeWidgetSource } from '../src/shared/widget-source';
+describe('messageWidget', () => {
+	it('shows the logo, a centred title and a dimmer hint line, in both views, with no banner and no triangle', () => {
+		const m = messageWidget('login');
+		expect(texts(m).map((t) => t.trim())).toEqual(['Log in to see this feed']);
+		expect(m.hint.trim()).toBe('Open Reddit Feed settings');
+		expect(m.hintWide).toBe(m.hint);
+		expect(texts(m, true).map((t) => t.trim())).toEqual(texts(m).map((t) => t.trim()));
+		expect(m.logo).toBe(LOGO_PNG_BASE64);
+		expect(JSON.stringify(m)).not.toMatch(/╭|─|▲/);
+		expect(Object.keys(m)).toHaveLength(17);
+	});
+	it('puts the title right under the logo and the hint one line under the title', () => {
+		const m = messageWidget('notFound');
+		const [title] = screen(m);
+		expect(title.y).toBe(LOGO_Y + LOGO_H + 4);
+		// hint line: container top + blank lines
+		expect(HINT_Y + 27 * HINT_BLANKS).toBe(title.y + 27);
+		expect(m.hint.split('\n')).toHaveLength(HINT_BLANKS + 1);
+	});
+	it('keeps every message inside the views and the byte limit, with no jargon or status codes', () => {
+		for (const id of Object.keys(WIDGET_MESSAGES) as MessageId[]) {
+			const m = messageWidget(id);
+			const { title, hint } = WIDGET_MESSAGES[id];
+			expect(g2TextPx(title)).toBeLessThanOrEqual(312);
+			expect(g2TextPx(hint)).toBeLessThanOrEqual(272 - 8);
+			for (const [key, value] of Object.entries(m)) if (key !== 'logo') expect(bytes(value)).toBeLessThanOrEqual(512);
+			expect(`${title} ${hint}`).not.toMatch(/\b(40\d|50\d|http|api|token|error)\b|▲/i);
+			// centred: the leading space of the title and the room to its right differ by at most one space step
+			const line = texts(m)[0];
+			const lead = line.length - line.trimStart().length;
+			expect(Math.abs((336 - g2TextPx(title)) / 2 - lead * 5)).toBeLessThanOrEqual(3);
+		}
+	});
+});
 
-describe('normalizeWidgetSource', () => {
-	it('cleans what the user typed and rejects the rest', () => {
-		expect(normalizeWidgetSource(' Hot ')).toBe('hot');
-		expect(normalizeWidgetSource('R/AskReddit')).toBe('AskReddit');
-		expect(normalizeWidgetSource('/r/pics/')).toBe('pics');
-		expect(normalizeWidgetSource('')).toBe('');
-		expect(normalizeWidgetSource('not a sub!')).toBe('');
-		expect(normalizeWidgetSource('a')).toBe('');
+describe('emptyListingReason', () => {
+	const nsfw = { data: { children: [post({ over_18: true })] } };
+	it('tells a filtered feed, an empty feed and a non-listing apart', () => {
+		expect(emptyListingReason(nsfw, true)).toBe('nsfwHidden');
+		expect(emptyListingReason({ data: { children: [post({ stickied: true })] } }, true)).toBe('empty');
+		expect(emptyListingReason({ data: { children: [] } }, true)).toBe('empty');
+		expect(emptyListingReason({}, true)).toBe('invalid');
+		expect(emptyListingReason(null as never, true)).toBe('invalid');
+	});
+});
+
+describe('parseWidgetSource logged-in sources', () => {
+	it('knows multireddits, saved and new', () => {
+		expect(parseWidgetSource('user/bob_1/m/news')).toMatchObject({ path: '/user/bob_1/m/news/hot', needsLogin: true });
+		expect(parseWidgetSource('saved')).toMatchObject({ needsUsername: true, needsLogin: true });
+		expect(parseWidgetSource('new')).toMatchObject({ path: '/new', needsLogin: true });
+	});
+});
+
+describe('font-safe text', () => {
+	it('strips glyphs the font lacks but keeps Latin-1 letters and CJK', () => {
+		expect(cleanText('Done ✓ ✔ ☀ ❄ ¨ ¯ ¸ ok')).toBe('Done ok');
+		expect(cleanText('café déjà vu ñ ü 日本語')).toBe('café déjà vu ñ ü 日本語');
+		expect(cleanText('10µg d´accord')).toBe("10ug d'accord");
+	});
+});
+
+describe('pixel width estimate', () => {
+	it('calibrates to about 23 lowercase or 18 capitals per 212 px line', () => {
+		expect(textPx('a'.repeat(22))).toBeLessThan(212);
+		expect(textPx('a'.repeat(23))).toBeGreaterThan(212 * 0.97 - 12);
+		expect(textPx('A'.repeat(18))).toBeGreaterThan(200);
+		expect(textPx('A'.repeat(18))).toBeLessThan(220);
+		expect(textPx('iii')).toBeLessThan(textPx('mmm'));
 	});
 });
