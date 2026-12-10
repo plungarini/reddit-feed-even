@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { jwtExpiryMs, TokenManager, type TokenStore } from '../src/api/token-manager';
+import { jwtTokenKind } from '../src/core/auth-helpers';
 
 const NOW = 1_800_000_000_000;
 
@@ -161,5 +162,26 @@ describe('TokenManager', () => {
 	it('explains a refused refresh', async () => {
 		const refused = make({ fetchFn: vi.fn(async () => new Response('{}', { status: 502 })) });
 		await expect(refused.getToken()).rejects.toMatchObject({ name: 'TokenRefreshError', status: 502 });
+	});
+});
+
+describe('token kind log', () => {
+	const withSub = (sub: string) => `h.${btoa(JSON.stringify({ sub, exp: (NOW + 86_400_000) / 1000 }))}.sig`;
+
+	it('classifies by sub and never throws', () => {
+		expect(jwtTokenKind(withSub('loid'))).toBe('logged-out');
+		expect(jwtTokenKind(withSub('t2_abc'))).toBe('logged-in');
+		expect(jwtTokenKind('a.%%%.c')).toBe('unknown');
+		expect(jwtTokenKind('')).toBe('unknown');
+	});
+
+	it('logs once per distinct token, including a saved one, without secrets', async () => {
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		const saved = withSub('loid');
+		const m = make({ getSession: () => '', store: memoryStore(JSON.stringify({ token: saved, sid: 'anonymous' })) });
+		await m.getToken();
+		await m.getToken();
+		expect(log.mock.calls).toEqual([['[TokenManager] token kind: logged-out, session saved: false']]);
+		log.mockRestore();
 	});
 });
