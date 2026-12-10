@@ -452,6 +452,7 @@ function handleDetailEvent(
 			commentView.reset();
 			commentView.setContext(post.subreddit, post.title);
 			startLoadAnim();
+			postStore.prepareForComments();
 			uiManager.pushView({ view: 'comments', postId: post.id });
 			postStore.loadComments(commentsAbortController.signal).catch(console.error);
 		}
@@ -469,13 +470,18 @@ function handleCommentsEvent(
 	uiManager: UIManager,
 	commentView: CommentView,
 ): void {
-	const { comments, hasMoreComments, commentsLoading } = postStore.getState();
+	const { comments, hasMoreComments, commentsLoading, commentsError } = postStore.getState();
 	if (type === OsEventTypeList.SCROLL_BOTTOM_EVENT) {
 		commentView.onScrollDown(comments, hasMoreComments, commentsLoading, () =>
 			postStore.loadMoreComments(commentsAbortController?.signal).catch(console.error),
 		);
 	} else if (type === OsEventTypeList.SCROLL_TOP_EVENT) {
 		commentView.onScrollUp(comments, hasMoreComments, commentsLoading);
+	} else if ((type === OsEventTypeList.CLICK_EVENT || type === undefined) && commentsError) {
+		commentsAbortController?.abort();
+		commentsAbortController = new AbortController();
+		startLoadAnim();
+		postStore.loadComments(commentsAbortController.signal).catch(console.error);
 	} else if (type === OsEventTypeList.DOUBLE_CLICK_EVENT) {
 		commentsAbortController?.abort();
 		commentsAbortController = null;
@@ -589,7 +595,7 @@ async function render(bridge: Bridge, postStore: PostStore, uiManager: UIManager
 					await showStatus(bridge, rateLimitMessage(state.retryInSeconds, usesCustomAuth), false);
 					return;
 				}
-				await views.comment.render(state.comments, state.hasMoreComments, state.commentsLoading, animDots);
+				await views.comment.render(state.comments, state.hasMoreComments, state.commentsLoading, animDots, state.commentsError);
 				break;
 
 		}

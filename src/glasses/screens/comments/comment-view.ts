@@ -139,7 +139,7 @@ export class CommentView {
 
 	// ─── Render ───────────────────────────────────────────────────────────────
 
-	async render(comments: RedditComment[], hasMore: boolean, loading: boolean, dotsCount = 0): Promise<void> {
+	async render(comments: RedditComment[], hasMore: boolean, loading: boolean, dotsCount = 0, failed = false): Promise<void> {
 		if (this.rendering) {
 			this.renderQueued = true;
 			return;
@@ -153,7 +153,7 @@ export class CommentView {
 			if (this.pageIndex >= this.totalPages) this.pageIndex = this.totalPages - 1;
 
 			const headerText = this.buildHeader(loading);
-			const bodyText = this.buildBody(topComments, loading, dotsCount);
+			const bodyText = this.buildBody(topComments, loading, dotsCount, failed);
 			const headerChanged = headerText !== this.lastHeaderContent;
 			const bodyChanged = bodyText !== this.lastBodyContent;
 
@@ -183,7 +183,7 @@ export class CommentView {
 			this.rendering = false;
 			if (this.renderQueued) {
 				this.renderQueued = false;
-				this.render(comments, hasMore, loading, dotsCount).catch(console.error);
+				this.render(comments, hasMore, loading, dotsCount, failed).catch(console.error);
 			}
 		}
 	}
@@ -199,9 +199,10 @@ export class CommentView {
 		return ` Comments    ${page}${hint}`;
 	}
 
-	private buildBody(topComments: RedditComment[], loading: boolean, dotsCount = 0): string {
+	private buildBody(topComments: RedditComment[], loading: boolean, dotsCount: number, failed: boolean): string {
 		if (loading && topComments.length === 0) return `Loading comments${'.'.repeat(dotsCount)}`;
-		if (topComments.length === 0) return 'Failed to load comments.';
+		if (failed && topComments.length === 0) return "Couldn't load comments.\nTap to retry.";
+		if (topComments.length === 0) return 'No comments to show.';
 
 		const startIdx = this.pageIndex * COMMENTS_PER_PAGE;
 		const slice = topComments.slice(startIdx, startIdx + COMMENTS_PER_PAGE);

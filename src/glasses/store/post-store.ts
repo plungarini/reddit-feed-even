@@ -32,6 +32,7 @@ export interface PostStoreState {
 	commentsPage: number;
 	hasMoreComments: boolean;
 	commentsLoading: boolean;
+	commentsError: boolean;
 	expandedComments: Set<string>;
 	retryInSeconds: number | null;
 }
@@ -50,6 +51,7 @@ export class PostStore {
 		commentsPage: 0,
 		hasMoreComments: false,
 		commentsLoading: false,
+		commentsError: false,
 		expandedComments: new Set(),
 		retryInSeconds: null,
 	};
@@ -334,11 +336,19 @@ export class PostStore {
 	// Comments
 	// ========================================================================
 
+	/** Call before showing the comments view, so it never draws the previous post's result. */
+	prepareForComments(): void {
+		this.state.comments = [];
+		this.state.commentsError = false;
+		this.state.commentsLoading = true;
+	}
+
 	async loadComments(signal?: AbortSignal): Promise<void> {
 		const post = this.getHighlightedPost();
 		if (!post) return;
 
 		this.state.commentsLoading = true;
+		this.state.commentsError = false;
 		this.state.comments = [];
 		this.state.commentsPage = 0;
 		this.state.hasMoreComments = false;
@@ -369,6 +379,7 @@ export class PostStore {
 			}
 			console.error('[PostStore] loadComments error:', err);
 			this.state.comments = [];
+			this.state.commentsError = true;
 		} finally {
 			this.state.commentsLoading = false;
 			if (!keepRetryCountdown && this.state.retryInSeconds !== null) this.clearRetryCountdown();
