@@ -4,6 +4,7 @@
  * Highly customizable settings for Reddit endpoints, caching, and UI behavior.
  */
 
+import { DEFAULT_REGION, normalizeRegion } from '../shared/regions';
 import { ApiConfig, AppConfig, AuthConfig, CacheConfig, FeedConfig, FeedEndpoint } from './types';
 
 const ENV = (globalThis as any).__REDDIT_CLIENT_ENV__ || {};
@@ -33,6 +34,7 @@ export const DEFAULT_CONFIG: AppConfig = {
 	feed: DEFAULT_FEED,
 	cache: DEFAULT_CACHE,
 	api: DEFAULT_API,
+	region: DEFAULT_REGION,
 };
 
 // ============================================================================
@@ -171,5 +173,6 @@ export function mergeConfig(existing: AppConfig, updates: Partial<AppConfig>): A
 		feed: { ...existing.feed, ...updates.feed },
 		cache: { ...existing.cache, ...updates.cache },
 		api: { ...existing.api, ...updates.api },
+		region: normalizeRegion(updates.region ?? existing.region),
 	};
 }
