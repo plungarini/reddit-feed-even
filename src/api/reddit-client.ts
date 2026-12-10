@@ -8,6 +8,7 @@
 
 import { ApiConfig, FeedConfig, RedditClientInterface, RedditComment, RedditListing, RedditPost } from '../core/types';
 import { MAX_UPGRADE_LENGTH } from '../shared/constants';
+import { DEFAULT_REGION, geoFilterFor } from '../shared/regions';
 import { clamp } from '../shared/utils';
 import { AuthManager } from './auth-manager';
 import { RateLimiter } from './rate-limiter';
@@ -31,8 +32,10 @@ export class RedditClient implements RedditClientInterface {
 	private readonly rateLimiter: RateLimiter;
 	private readonly apiConfig: ApiConfig;
 	private readonly tokens: TokenManager;
+	private readonly region: string;
 
-	constructor(auth: AuthManager, rateLimiter: RateLimiter, apiConfig: ApiConfig) {
+	constructor(auth: AuthManager, rateLimiter: RateLimiter, apiConfig: ApiConfig, region = DEFAULT_REGION) {
+		this.region = region;
 		this.auth = auth;
 		this.rateLimiter = rateLimiter;
 		this.apiConfig = apiConfig;
@@ -63,6 +66,9 @@ export class RedditClient implements RedditClientInterface {
 			if (value !== undefined && value !== null) url.searchParams.set(key, value);
 		}
 		url.searchParams.set('raw_json', '1');
+		// Only /r/popular is regional; other paths never get the parameter.
+		const geoFilter = geoFilterFor(path, this.region);
+		if (geoFilter) url.searchParams.set('geo_filter', geoFilter);
 
 		console.log(`[RedditClient] GET ${url.toString()} (${loggedIn ? 'logged in' : 'logged out'}, retry=${isRetry})`);
 

@@ -19,6 +19,7 @@ import { FeedView } from './glasses/screens/feed/feed-view';
 import { endpointForMenuItem, MENU_ID, statusMenu } from './glasses/menus';
 import { PostStore } from './glasses/store/post-store';
 import { getStringChunks } from './shared/utils';
+import { syncWidgetAuth } from './shared/widget-settings';
 import { createActivePostPreview, type WebviewAppState } from './shared/webview-state';
 
 const LOAD_ANIM_MS = 300;
@@ -102,6 +103,7 @@ function statusParams(content: string, isError = false) {
 	const h = Math.min(STATUS_MAX_H, lineCount * STATUS_LINE_H + STATUS_PAD * 2);
 	const y = Math.max(0, Math.floor((288 - h) / 2));
 
+	const menu = statusMenu(isError);
 	return {
 		containerTotalNum: 1,
 		textObject: [
@@ -119,7 +121,8 @@ function statusParams(content: string, isError = false) {
 				content: box,
 			}),
 		],
-		menuObject: statusMenu(isError),
+		// Omitted (not undefined) when there is no menu: the SDK clears the custom menu then.
+		...(menu ? { menuObject: menu } : {}),
 	};
 }
 
@@ -175,7 +178,10 @@ async function main() {
 	const config = await loadConfig();
 
 	const hasAuth = !!config.auth.session;
-	const customAuth = hasCustomAuth(await loadAuth());
+	const savedAuth = await loadAuth();
+	const customAuth = hasCustomAuth(savedAuth);
+	// The Dashboard widget follows the saved login on its own (copy kept in step, removed when the login is).
+	void syncWidgetAuth(savedAuth.session ?? '').catch((e) => console.warn('[Widget] Login sync failed:', e));
 	usesCustomAuth = customAuth;
 	debugState({ hasAuth, customAuth, activePost: null });
 
@@ -187,7 +193,7 @@ async function main() {
 	// Core managers
 	const authManager = new AuthManager(config.auth);
 	const rateLimiter = new RateLimiter();
-	const redditClient = new RedditClient(authManager, rateLimiter, config.api);
+	const redditClient = new RedditClient(authManager, rateLimiter, config.api, config.region);
 	const postStore = new PostStore(redditClient, cacheDurationMs);
 	const uiManager = new UIManager();
 
@@ -397,11 +403,6 @@ function handleMenuSelection(
 	uiManager: UIManager,
 	views: Views,
 ): void {
-	if (itemID === MENU_ID.close) {
-		closeApp(bridge);
-		return;
-	}
-
 	const view = uiManager.getCurrentView();
 	const endpoint = endpointForMenuItem(itemID);
 
