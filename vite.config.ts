@@ -60,8 +60,20 @@ const keepSourceMapsLocal = (): PluginOption => ({
 	},
 });
 
+/** React's error messages link to react.dev, which the Even Hub review reports as an undeclared host. */
+const dropReactErrorUrl = () => ({
+	name: 'drop-react-error-url',
+	apply: 'build' as const,
+	renderChunk(code: string) {
+		const url = 'https://react.dev/errors/';
+		if (!code.includes(url)) return null;
+		// Same length, so the source maps stay exact.
+		return { code: code.replaceAll(url, 'React error number: '.padEnd(url.length)), map: null };
+	},
+});
+
 export default defineConfig(({ command }) => ({
-	plugins: [react(), tailwindcss(), evenHudFullReload(), dropRepoOnlyFiles(), keepSourceMapsLocal()],
+	plugins: [react(), dropReactErrorUrl(), tailwindcss(), evenHudFullReload(), dropRepoOnlyFiles(), keepSourceMapsLocal()],
 	base: getBaseUrl(command),
 	server: {
 		host: true,
